@@ -1,0 +1,11 @@
+{
+    "id": "{A3C0656B-272A-42DE-8824-46DE7869DC69}",
+    "name": "RaumklimaZentrale",
+    "type": 3,
+    "vendor": "Raumklima Pro",
+    "aliases": ["Raumklima Zentrale", "Heizung Zentrale"],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "RKZ"
+}

@@ -1,0 +1,11 @@
+{
+    "id": "{B51B5CB8-7D0B-4EC8-82C6-14F6D444F28D}",
+    "name": "RaumklimaPro",
+    "type": 3,
+    "vendor": "Raumklima Pro",
+    "aliases": ["Raumklima Pro Raum", "Heizung Raumsteuerung"],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "RKP"
+}
