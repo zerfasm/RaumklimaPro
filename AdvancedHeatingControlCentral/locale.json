@@ -1,0 +1,18 @@
+{
+    "translations": {
+        "de": {
+            "Advanced Heating Control Central": "Erweiterte Heizungssteuerung Zentrale",
+            "Heating Control Central": "Heizungssteuerung Zentrale",
+            "Presence": "Anwesenheit",
+            "Presence Variable": "Anwesenheitsvariable",
+            "Variable is TRUE when nobody is at home (inverted)": "Variable ist TRUE, wenn niemand zu Hause ist (invertiert)",
+            "Absence delay": "Abwesenheitsverzögerung",
+            "The presence variable is stored here once. All Advanced Heating Control rooms with \"Use presence\" switch to the away temperature when nobody is at home and back when somebody returns.": "Die Anwesenheitsvariable wird hier einmal zentral hinterlegt. Alle Räume (Advanced Heating Control) mit aktivierter Anwesenheit schalten auf die Abwesend-Temperatur, wenn niemand zu Hause ist, und wieder zurück, sobald jemand heimkommt.",
+            "Somebody at home": "Jemand zu Hause",
+            "At home": "Zu Hause",
+            "Nobody at home": "Niemand zu Hause",
+            "Module is active": "Modul ist aktiv",
+            "No presence variable selected": "Keine Anwesenheitsvariable ausgewählt"
+        }
+    }
+}
