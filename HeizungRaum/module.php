@@ -60,8 +60,17 @@ class HeizungRaum extends IPSModule
 
         $this->RegisterVariableInteger('Betriebsart', 'Betriebsart', 'HZ.Betriebsart', 10);
         $this->EnableAction('Betriebsart');
-        $this->RegisterVariableInteger('AktiverModus', 'Aktiver Modus', 'HZ.Heizmodus', 11);
-        $this->RegisterVariableString('Grund', 'Grund', '', 12);
+        // Sichtbar ist nur "Status" (Modus + Grund in einer Zeile). Modus und Grund bleiben für Skripte und Archiv, ausgeblendet.
+        $this->RegisterVariableString('Status', 'Status', '', 12);
+        $this->RegisterVariableInteger('AktiverModus', 'Aktiver Modus', 'HZ.Heizmodus', 90);
+        $this->RegisterVariableString('Grund', 'Grund', '', 91);
+        foreach (['AktiverModus', 'Grund'] as $ident) {
+            $id = $this->GetIDForIdent($ident);
+            IPS_SetPosition($id, $ident === 'AktiverModus' ? 90 : 91);
+            if (!IPS_GetObject($id)['ObjectIsHidden']) {
+                IPS_SetHidden($id, true);
+            }
+        }
         $this->RegisterVariableFloat('Ist', 'Ist-Temperatur', '~Temperature', 20);
         $this->RegisterVariableFloat('Soll', 'Solltemperatur', 'HZ.Temperatur', 21);
         $this->EnableAction('Soll');
@@ -277,23 +286,24 @@ class HeizungRaum extends IPSModule
             $reason = $s['summer'] ? 'Sommerabschaltung' : 'Hausmodus Aus';
         } elseif ($boost) {
             $mode = HZHelper::MODE_BOOST;
-            $reason = 'Boost bis ' . date('H:i', $this->ReadAttributeInteger('BoostUntil'));
+            $reason = 'bis ' . date('H:i', $this->ReadAttributeInteger('BoostUntil'));
         } elseif ($override) {
             $mode = $base;
             $setpoint = $this->ReadAttributeFloat('OverrideTemp');
             $reason = 'Manuell ' . HZHelper::FormatTemp($setpoint) . ' bis ' . $this->FormatWhen((int) $this->GetValue('OverrideBis'));
         } elseif ($house === HZHelper::HOUSE_URLAUB) {
             $mode = HZHelper::MODE_FROST;
-            $reason = 'Urlaub';
+            $until = (int) ($s['vacationUntil'] ?? 0);
+            $reason = 'Urlaub' . ($until > 0 ? ' bis ' . date('d.m.', $until) : '');
         } elseif ($house === HZHelper::HOUSE_ABWESEND) {
             $mode = HZHelper::MODE_ABWESEND;
             $reason = $s['presenceAway'] ? 'Niemand zu Hause' : 'Hausmodus Abwesend';
         } elseif ($op !== HZHelper::OP_AUTO) {
             $mode = $base;
-            $reason = 'Fest gewählt: ' . HZHelper::MODE_NAMES[$mode];
+            $reason = 'fest gewählt';
         } else {
             $mode = $plan['mode'];
-            $reason = $plan['holiday'] !== '' ? 'Feiertagsplan (' . $plan['holiday'] . ')' : 'Wochenplan normal';
+            $reason = $plan['holiday'] !== '' ? 'Feiertag: ' . $plan['holiday'] : 'Wochenplan';
             $presenceID = $this->ReadPropertyInteger('PresenceID');
             if ($mode === HZHelper::MODE_KOMFORT && $presenceID > 0 && IPS_VariableExists($presenceID)) {
                 $last = max($this->ReadAttributeInteger('LastMotion'), (int) IPS_GetVariable($presenceID)['VariableChanged']);
@@ -319,11 +329,12 @@ class HeizungRaum extends IPSModule
         if ($this->ReadPropertyInteger('TempID') > 0 && $ist > 0 && $ist < $minTemp && $setpoint < $minTemp + 2) {
             $mode = HZHelper::MODE_FROST;
             $setpoint = max((float) $this->GetValue('Temp_Frost'), $minTemp + 2);
-            $reason = 'Sicherheits-Frostgrenze (' . HZHelper::FormatTemp($ist) . ')';
+            $reason = 'Sicherheits-Frostgrenze, innen ' . HZHelper::FormatTemp($ist);
         }
 
         $this->SetValueIfChanged('AktiverModus', $mode);
         $this->SetValueIfChanged('Grund', $reason);
+        $this->SetValueIfChanged('Status', HZHelper::MODE_NAMES[$mode] . ' (' . $reason . ')');
         $this->SetValueIfChanged('Soll', $setpoint);
 
         $this->WriteSetpoint($setpoint);
@@ -1047,6 +1058,7 @@ class HeizungRaum extends IPSModule
             'window'      => (bool) $this->GetValue('Fenster'),
             'windowSince' => $windowSince > 0 ? date('H:i', $windowSince) : '',
             'reason'      => (string) $this->GetValue('Grund'),
+            'status'      => (string) $this->GetValue('Status'),
             'op'          => $op,
             'boost'       => (bool) $this->GetValue('Boost'),
             'canReset'    => $op !== HZHelper::OP_AUTO || $override || $this->GetValue('Boost'),

@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.4.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.5.
 
 Autor: Zerfasm
 
@@ -58,7 +58,7 @@ Neue Räume übernehmen die Standardwerte der Zentrale.
 
 ## Rangfolge
 
-Die erste zutreffende Regel bestimmt den Modus, die Variable **Grund** zeigt welche:
+Die erste zutreffende Regel bestimmt den Modus. Die Zeile **Status** zeigt Modus und Grund zusammen, z. B. „Komfort (Wochenplan)“, „Komfort (Manuell 22,5 °C bis 22:00)“ oder „Frostschutz (Fenster offen seit 18:42)“:
 
 1. Fenster offen (nach Verzug) → Frostschutz
 2. Hausmodus Aus oder Sommerabschaltung → Aus
@@ -84,7 +84,9 @@ Ausgeblendete Variablen laufen weiter, eine Störung wird also weiter erkannt.
 
 Die Zentrale hat keine Anzeige-Schalter.
 
-In der Kachel und im Objektbaum stehen die Wochenpläne direkt unter der Zeile **Grund**.
+In der Kachel und im Objektbaum stehen die Wochenpläne direkt unter der Zeile **Status**.
+
+**Betriebsart und Status:** Die Betriebsart ist deine Wahl (Auto oder ein fester Modus). Der Status zeigt, was nach der Rangfolge wirklich gilt und warum. Die Einzelvariablen „Aktiver Modus“ (Zahl) und „Grund“ bleiben für Skripte und Archiv erhalten, sind aber ausgeblendet.
 
 ## Wiederanlauf nach Ausfall oder Neustart
 
@@ -92,7 +94,7 @@ Damit nach einem Neustart von Symcon oder einem Ausfall der Zentrale kein alter,
 
 - Der Raum merkt sich keine Schaltpunkte, er berechnet den Modus immer aus Plan und Uhrzeit. Verpasste Schaltpunkte gehen nicht verloren.
 - Nach jedem Start sendet jeder Raum seinen Sollwert einmal fest an alle Geräte, ohne Vergleich.
-- 5 Minuten Schonfrist nach dem Start: Meldet ein Gerät einen anderen Wert, gilt das nicht als Drehen von Hand. Der berechnete Sollwert wird erneut gesendet.
+- 5 Minuten Schonfrist nach dem Start: Meldet ein Gerät einen anderen Wert, gilt das nicht als Drehen von Hand. Der berechnete Sollwert wird erneut gesendet. Wer in diesen 5 Minuten am Thermostat dreht, muss das danach also wiederholen.
 - Jeder Raum speichert die letzten Einstellungen der Zentrale (Hausmodus, Bundesland, eigene Feiertage, Urlaubsende). Fehlt die Zentrale, rechnet er damit weiter, Feiertage und Urlaubsende eingeschlossen.
 - Kommt die Zentrale zurück, senden alle Räume ihren Sollwert erneut fest.
 - Jede Minute wird geprüft, ob der Sollwert am Gerät stimmt. Alle 15 Minuten wird zusätzlich ein Wert neu gesendet, den das Gerät seit dem letzten Senden nie bestätigt hat.
@@ -118,6 +120,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.5 | Neue Zeile „Status“ (Modus und Grund zusammen). „Aktiver Modus“ und „Grund“ bleiben für Skripte erhalten, sind aber ausgeblendet. |
 | 1.4 | Anzeige-Schalter nur noch im Raum (an/aus), Sammelschalter „Einstellungen anzeigen“ blendet Modus-Temperaturen und alle Anzeige-Schalter aus. Zentrale ohne Anzeige-Variablen (werden beim Update entfernt, Raum-Einstellungen aus 1.3 übernommen: „aus“ bleibt aus). Wiederanlauf-Schutz nach Neustart und Ausfall der Zentrale. |
 | 1.3 | Autor auf Zerfasm gesetzt. |
 | 1.2 | Neuer Anzeige-Schalter „Temperaturen je Modus“ (Zentrale und Raum). Die Temperaturen stehen bei eingeschaltetem Schalter direkt in der Kachel statt nur unter ⚙. |

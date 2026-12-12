@@ -113,7 +113,7 @@
             + (S.boost ? 'Boost beenden' : 'Boost ' + S.boostMinutes + ' min') + '</button>'
             + (S.canReset ? '<button class="pill" style="border-color:#4c9eff;color:#4c9eff" onclick="act(\'Reset\', true)">Zurück zu Auto</button>' : '')
             + '</div>';
-        h += '<div class="card" style="font-size:13px">Grund: ' + esc(S.reason) + '</div>';
+        h += '<div class="card row" style="font-size:13px"><span class="dot" style="background:' + modeColor + '"></span><span><strong>' + esc(S.modes[S.mode]) + '</strong> (' + esc(S.reason) + ')</span></div>';
 
         // Wochenpläne
         if (sh.Plaene) {
