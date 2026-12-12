@@ -159,6 +159,8 @@ class HeizungRaum extends IPSModule
 
         if ($this->ReadPropertyInteger('HMInstanceID') > 0 && $this->HMVar('SET_TEMPERATURE') === 0) {
             $this->SetStatus(201); // Homematic-Instanz ohne SET_TEMPERATURE: falscher Kanal
+        } elseif (count($this->GetSetpointTargetsChecked()[1]) > 0 || $this->IsReadonlyBoostSwitch()) {
+            $this->SetStatus(202); // nur lesbare Variable als Ziel eingetragen: wird nie beschrieben
         } elseif ($this->GetTempID() === 0 || (count($this->GetSetpointTargets()) === 0 && $this->HMID() === 0)) {
             $this->SetStatus(104); // inaktiv: Pflichtfelder fehlen
         } else {
@@ -521,16 +523,38 @@ class HeizungRaum extends IPSModule
         return is_array($list) ? $list : [];
     }
 
+    /** Homematic-Datenpunkte, auf die nie geschrieben werden darf (nur lesbar bzw. Status). */
+    private const READONLY_IDENTS = ['CONTROL_MODE', 'BOOST_STATE', 'VALVE_STATE', 'ACTUAL_TEMPERATURE', 'ACTUAL_HUMIDITY',
+        'HUMIDITY', 'TEMPERATURE', 'WINDOW_OPEN_REPORTING', 'FAULT_REPORTING', 'BATTERY_STATE', 'LEVEL', 'SET_POINT_MODE'];
+
     private function GetSetpointTargets(): array
     {
+        return $this->GetSetpointTargetsChecked()[0];
+    }
+
+    /** [gültige Ziele, abgelehnte Ziele]. Abgelehnt: nur lesbare Datenpunkte und Ziele im gewählten Homematic-Gerät (das bekommt MANU_MODE). */
+    private function GetSetpointTargetsChecked(): array
+    {
         $ids = [];
+        $rejected = [];
+        $hm = $this->HMID();
         foreach ($this->GetList('SetpointTargets') as $row) {
             $id = (int) ($row['VariableID'] ?? 0);
-            if ($id > 0 && IPS_VariableExists($id)) {
-                $ids[] = $id;
+            if ($id <= 0 || !IPS_VariableExists($id)) {
+                continue;
             }
+            $ident = IPS_GetObject($id)['ObjectIdent'];
+            $parent = IPS_GetParent($id);
+            // Variablen eines klassischen Homematic-Thermostats (Kanal mit CONTROL_MODE) nie direkt beschreiben:
+            // dafür gibt es "Homematic (klassisch)", das sauber MANU_MODE sendet.
+            $hmThermostat = @IPS_GetObjectIDByIdent('CONTROL_MODE', $parent) !== false;
+            if (in_array($ident, self::READONLY_IDENTS, true) || ($hm > 0 && $parent === $hm) || $hmThermostat) {
+                $rejected[] = $id;
+                continue;
+            }
+            $ids[] = $id;
         }
-        return $ids;
+        return [$ids, $rejected];
     }
 
     private function GetFeedbackID(): int
@@ -575,7 +599,27 @@ class HeizungRaum extends IPSModule
     private function GetHumidityID(): int
     {
         $id = $this->ReadPropertyInteger('HumidityID');
-        return ($id > 0 && IPS_VariableExists($id)) ? $id : $this->HMVar('ACTUAL_HUMIDITY');
+        if ($id > 0 && IPS_VariableExists($id)) {
+            return $id;
+        }
+        foreach (['ACTUAL_HUMIDITY', 'HUMIDITY'] as $ident) {
+            $hm = $this->HMVar($ident);
+            if ($hm > 0) {
+                return $hm;
+            }
+        }
+        // Kein Feld gesetzt: Luftfeuchte im selben Gerät wie die Ist-Temperatur suchen
+        $temp = $this->ReadPropertyInteger('TempID');
+        if ($temp > 0 && IPS_VariableExists($temp)) {
+            $parent = IPS_GetParent($temp);
+            foreach (['ACTUAL_HUMIDITY', 'HUMIDITY'] as $ident) {
+                $hid = @IPS_GetObjectIDByIdent($ident, $parent);
+                if ($hid !== false && IPS_VariableExists($hid)) {
+                    return $hid;
+                }
+            }
+        }
+        return 0;
     }
 
     /** Restminuten eines Boosts am Gerät (Homematic CONTROL_MODE 3 bzw. BOOST_STATE), sonst 0. */
@@ -899,10 +943,16 @@ class HeizungRaum extends IPSModule
         }
     }
 
+    private function IsReadonlyBoostSwitch(): bool
+    {
+        $id = $this->ReadPropertyInteger('BoostSwitchID');
+        return $id > 0 && IPS_VariableExists($id) && in_array(IPS_GetObject($id)['ObjectIdent'], self::READONLY_IDENTS, true);
+    }
+
     private function WriteBoostSwitch(bool $on): void
     {
         $id = $this->ReadPropertyInteger('BoostSwitchID');
-        if ($id > 0 && IPS_VariableExists($id) && (bool) GetValue($id) !== $on) {
+        if ($id > 0 && IPS_VariableExists($id) && !$this->IsReadonlyBoostSwitch() && (bool) GetValue($id) !== $on) {
             @RequestAction($id, $on);
         }
     }

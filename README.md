@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.1.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.4.
 
 Autor: Zerfasm
 
@@ -32,7 +32,8 @@ Autor: Zerfasm
 3. Symcon sendet die Solltemperatur als **MANU_MODE**. Das Gerät steht damit auf „Manu“ und folgt nicht seinem eigenen Wochenprogramm. Springt es trotzdem auf Auto oder Party, setzt Symcon es sofort zurück auf Manu mit dem richtigen Sollwert.
 4. **Boost** in der Kachel sendet BOOST_MODE an das Gerät. Die Dauer stellst du am Gerät ein (Werkseinstellung 5 min). Der Status zeigt die Restzeit aus „Boost Status“, z. B. „Boost (am Gerät, noch 4 min)“. Ein Boost per Taste am Gerät wird ebenso erkannt. Danach sendet Symcon wieder den Plan-Sollwert.
 5. Ventile: Die „Ventilöffnung“ (VALVE_STATE) jedes Heizkörperthermostats HM-CC-RT-DN unter **Stellantriebe** eintragen.
-6. Fenster: Entweder „Fenster offen vom Thermostat übernehmen“ (Haken, ab Werk an) **oder** die Kontakte unter **Fensterkontakte** eintragen, nicht beides für dieselben Kontakte.
+6. An das Heizkörperthermostat (HM-CC-RT-DN) schreibt Symcon nichts, wenn es mit dem Wandthermostat verknüpft ist. Seine „Soll Temperatur“ und seinen „Betriebsmodus“ nicht unter „Solltemperatur schreiben an“ eintragen.
+7. Fenster: Entweder „Fenster offen vom Thermostat übernehmen“ (Haken, ab Werk an) **oder** die Kontakte unter **Fensterkontakte** eintragen, nicht beides für dieselben Kontakte.
 
 Hat die gewählte Instanz keine „Soll Temperatur“, zeigt die Instanz einen Fehler (Code 201).
 
@@ -141,6 +142,9 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.8.4 | Variablen eines klassischen Homematic-Thermostats (Kanal mit Betriebsmodus) werden als Schreibziel generell abgelehnt (Status 202). Solche Thermostate, auch ein Heizkörperthermostat ohne Wandthermostat, unter „Homematic (klassisch)“ wählen. |
+| 1.8.3 | Schutz: Nur lesbare Homematic-Variablen (Betriebsmodus, Boost Status, Ventilöffnung, Ist-Werte …) und Variablen des gewählten Homematic-Geräts werden als Schreibziel abgelehnt (Status 202), Symcon schreibt dort nie hin. |
+| 1.8.2 | Luftfeuchte wird auch ohne eigenes Feld gefunden: im Homematic-Thermostat (ACTUAL_HUMIDITY oder HUMIDITY) oder im selben Gerät wie die Ist-Temperatur. |
 | 1.8.1 | Fehler beim Anlegen der Zentrale behoben („InstanceInterface is not available“, json_decode-TypeError): Die Räume werden erst kurz nach dem Übernehmen neu gerechnet, und ein Raum fragt die Zentrale nur, wenn sie bereit ist. Alle JSON-Lesestellen abgesichert. |
 | 1.8 | Luftfeuchte als eigene Variable und in der Kachel, mit Anzeige-Schalter (Quelle: Homematic automatisch oder Feld „Luftfeuchte“). Ohne Quelle bleibt sie ausgeblendet. |
 | 1.7 | Klassisches Homematic direkt: Thermostat-Instanz wählen, Variablen automatisch, Soll per MANU_MODE, Boost per BOOST_MODE mit Restzeit, Fenster vom Thermostat. „Nächste Schaltung“ zeigt nur noch die nächste, mit Uhrzeit. Neues Schaltprotokoll (ab Werk aus). Status in der Kachel farbig je Modus, Fenster offen und Störung hervorgehoben. Ventilposition als „3 % / 20 % / 15 %“ (die Variable ist jetzt Text; eine bisherige Archivierung der Zahl beginnt neu). „Feiertag wie Sonntag“ hängt am Sammelschalter „Einstellungen“. |

@@ -214,6 +214,11 @@
             "code": 201,
             "icon": "error",
             "caption": "Die gewählte Homematic-Instanz hat keine Variable „Soll Temperatur“ (SET_TEMPERATURE). Bitte Kanal 2 des Wandthermostats wählen."
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Unter „Solltemperatur schreiben an“ oder „Boost-Schalter“ steht eine Variable eines klassischen Homematic-Thermostats (z. B. Betriebsmodus, Soll Temperatur, Vorwahl) oder eine nur lesbare Variable. Symcon schreibt dort nie hin. Bitte austragen und das Thermostat oben unter „Homematic (klassisch)“ wählen."
         }
     ]
 }
