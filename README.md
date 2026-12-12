@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.9.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.9.
 
 Autor: Zerfasm
 
@@ -121,6 +121,12 @@ Damit nach einem Neustart von Symcon oder einem Ausfall der Zentrale kein alter,
 - Kommt die Zentrale zurück, senden alle Räume ihren Sollwert erneut fest.
 - Jede Minute wird geprüft, ob der Sollwert am Gerät stimmt. Alle 15 Minuten wird zusätzlich ein Wert neu gesendet, den das Gerät seit dem letzten Senden nie bestätigt hat.
 
+## Hausübersicht, Erreichbarkeit, Anwesenheit
+
+- **Hausübersicht:** Die Zentrale hat eine eigene Kachel mit allen Räumen. Ein Klick auf einen Raum öffnet dessen Kachel.
+- **Geräte-Erreichbarkeit:** Überwacht werden Ist-Temperatur (Thermostat), alle Stellantriebe und Fensterkontakte. Meldet eines länger nichts als eingestellt (Zentrale, ab Werk 120 min), steht unter „Störung“ der Gerätename und seit wann. Melden Fensterkontakte bei dir seltener, die Zeit erhöhen. Der Raum regelt bei einer Störung normal weiter.
+- **Anwesenheit:** Mit „Niemand da → Abwesend“ schaltet die Zentrale erst nach „Abwesend nach“ (Variable, ab Werk 30 min) auf Abwesend. Bei Rückkehr sofort zurück.
+
 ## Funk und Duty Cycle
 
 Ein neuer Sollwert geht sofort raus. Stimmt die Rückmeldung des Geräts nicht, wird höchstens alle 5 Minuten wiederholt, je Raum höchstens 12-mal pro Stunde, und insgesamt sendet ein Raum höchstens 30-mal pro Stunde. Nach einem Neustart senden die Räume nacheinander. In der Zentrale unter „Funk (Duty Cycle)“ kann die Duty-Cycle-Variable der CCU eingetragen werden; ab der eingestellten Grenze (Standard 80 %) pausieren alle Räume. Den Grund einer Pause zeigt die Variable „Funkpause“ (hängt am Schalter „Störung“).
@@ -146,6 +152,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.9 | Neue Kachel „Hausübersicht“ der Zentrale (alle Räume mit Ist, Soll, farbigem Status, Fenster, Störung; Kacheln oder Liste; Klick öffnet den Raum). Geräte-Erreichbarkeit: „Störung“ ist jetzt Text, z. B. „STA-Essen-Ost nicht erreichbar seit 14:20“ (Zentrale → Geräte-Erreichbarkeit, ab Werk 120 min, 0 = aus), Beginn und Ende im Schaltprotokoll. Anwesenheit: Variable „Abwesend nach“ in der Zentrale (ab Werk 30 min), Rückkehr sofort. „Nächste Schaltung“ steht direkt unter „Status“, vor den Wochenplänen. |
 | 1.8.9 | Wochenpläne hängen wieder allein an „Wochenpläne anzeigen“ (Kopplung an „Einstellungen anzeigen“ aus 1.8.7/1.8.8 zurückgenommen). Schalter „Nächste Schaltungen anzeigen“ heißt jetzt „Nächste Schaltung anzeigen“. |
 | 1.8.8 | Wochenpläne: „Einstellungen anzeigen“ schaltet „Wochenpläne anzeigen“ mit um, statt die Pläne fest zu sperren. So lassen sie sich jederzeit wieder einblenden. |
 | 1.8.7 | Wochenpläne werden zusätzlich von „Einstellungen anzeigen“ ausgeblendet, im Alltag bleibt „Nächste Schaltung“. Alte Variable „Nächste Schaltungen“ wird umbenannt. „Funkpause“ nur sichtbar, solange eine Pause läuft. |

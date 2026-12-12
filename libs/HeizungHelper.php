@@ -132,6 +132,12 @@ if (!class_exists('HZHelper')) {
                 // Profil aus Version 1.1 bis 1.3, wird nicht mehr gebraucht
                 @IPS_DeleteVariableProfile('HZ.Anzeige');
             }
+            if (!IPS_VariableProfileExists('HZ.Minuten')) {
+                IPS_CreateVariableProfile('HZ.Minuten', 1);
+                IPS_SetVariableProfileIcon('HZ.Minuten', 'Clock');
+                IPS_SetVariableProfileValues('HZ.Minuten', 0, 240, 5);
+                IPS_SetVariableProfileText('HZ.Minuten', '', ' min');
+            }
             if (!IPS_VariableProfileExists('HZ.Hausmodus')) {
                 IPS_CreateVariableProfile('HZ.Hausmodus', 1);
                 IPS_SetVariableProfileIcon('HZ.Hausmodus', 'Home');

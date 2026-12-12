@@ -173,6 +173,10 @@
                     "type": "CheckBox",
                     "name": "PresenceAutoAway",
                     "caption": "Bei Abwesenheit automatisch Hausmodus Abwesend"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Die Verzögerung bis „Abwesend“ stellst du an der Variable „Abwesend nach“ der Zentrale ein (ab Werk 30 min). Bei Rückkehr wird sofort zurückgeschaltet."
                 }
             ]
         },
@@ -240,6 +244,24 @@
                     "suffix": " %",
                     "minimum": 30,
                     "maximum": 95
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Geräte-Erreichbarkeit",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Meldet ein Thermostat, Stellantrieb oder Fensterkontakt länger nichts, zeigt der Raum unter „Störung“, welches Gerät nicht erreichbar ist."
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DeviceTimeoutMinutes",
+                    "caption": "Störung nach (0 = Überwachung aus)",
+                    "suffix": " min",
+                    "minimum": 0,
+                    "maximum": 1440
                 }
             ]
         }

@@ -102,7 +102,7 @@
                 {
                     "type": "NumberSpinner",
                     "name": "ValveStaleHours",
-                    "caption": "Störung melden, wenn ein Stellantrieb so lange nichts meldet (0 = aus)",
+                    "caption": "Veraltet nach (Stunden, nur wenn die Geräteüberwachung in der Zentrale aus ist; 0 = aus)",
                     "suffix": " h",
                     "minimum": 0,
                     "maximum": 48

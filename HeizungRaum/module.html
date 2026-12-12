@@ -99,7 +99,7 @@
                 + '<span>' + (S.window ? 'Fenster offen' + (S.windowSince ? ' seit ' + S.windowSince : '') : 'Fenster zu') + '</span></div>';
         }
         if (S.fault && sh.Stoerung) {
-            h += '<div class="warn" style="font-size:13px">Störung: ein Stellantrieb meldet sich nicht</div>';
+            h += '<div class="warn" style="font-size:13px">Störung: ' + esc(S.fault) + '</div>';
         }
 
         // Tasten, Grund, darunter die Wochenpläne
@@ -113,6 +113,11 @@
             + '<span class="dot" style="background:' + modeColor + '"></span><span><strong style="color:' + modeColor + '">' + esc(S.modes[S.mode]) + '</strong> ('
             + (S.window ? '<span style="color:' + c[1] + ';font-weight:600">' + esc(S.reason) + '</span>' : esc(S.reason)) + ')'
             + (S.fault ? ' <span style="color:' + c[6] + ';font-weight:600">⚠ Störung</span>' : '') + '</span></div>';
+
+        // Nächste Schaltung (nur die eine, mit Uhrzeit)
+        if (sh.Next) {
+            h += '<div class="card"><h3>Nächste Schaltung</h3><div>' + esc(S.next) + '</div></div>';
+        }
 
         // Wochenpläne
         if (sh.Plaene) {
@@ -147,11 +152,6 @@
                 + (S.nextHoliday ? ' Nächster Feiertag: ' + esc(S.nextHoliday) : '') + '</div></div>';
         }
 
-
-        // Nächste Schaltung (nur die eine, mit Uhrzeit)
-        if (sh.Next) {
-            h += '<div class="card"><h3>Nächste Schaltung</h3><div>' + esc(S.next) + '</div></div>';
-        }
 
         // Schaltprotokoll
         if (sh.Protokoll) {

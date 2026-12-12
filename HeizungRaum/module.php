@@ -51,6 +51,7 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeBoolean('DeviceBoostSeen', false);
         $this->RegisterAttributeInteger('LastSendTime', 0);
         $this->RegisterAttributeString('SendLog', '[]');
+        $this->RegisterAttributeString('OverviewHash', '');
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -94,12 +95,21 @@ class HeizungRaum extends IPSModule
         $this->RegisterVariableInteger('OverrideBis', 'Override aktiv bis', '~UnixTimestamp', 31);
         $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
         $this->EnableAction('FeiertagWieSonntag');
-        $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 41);
+        $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 13);
         $nextID = $this->GetIDForIdent('NaechsteSchaltungen');
+        IPS_SetPosition($nextID, 13); // direkt unter Status, vor den Wochenplänen
         if (IPS_GetName($nextID) === 'Nächste Schaltungen') {
             IPS_SetName($nextID, 'Nächste Schaltung'); // Name aus 1.6 und älter angleichen
         }
-        $this->RegisterVariableBoolean('Stoerung', 'Störung', '~Alert', 42);
+        // Ab 1.9 Text: "OK" oder welches Gerät nicht erreichbar ist
+        $oldFault = @IPS_GetObjectIDByIdent('Stoerung', $this->InstanceID);
+        if ($oldFault !== false && IPS_GetVariable($oldFault)['VariableType'] !== 3) {
+            $this->UnregisterVariable('Stoerung');
+        }
+        $this->RegisterVariableString('Stoerung', 'Störung', '', 42);
+        if ((string) $this->GetValue('Stoerung') === '') {
+            $this->SetValue('Stoerung', 'OK');
+        }
         $this->RegisterVariableString('Funkpause', 'Funkpause', '', 44);
         $this->RegisterVariableString('Protokoll', 'Schaltprotokoll', '~HTMLBox', 43);
 
@@ -379,6 +389,24 @@ class HeizungRaum extends IPSModule
         $this->SetValueIfChanged('NaechsteSchaltungen', $this->NextSwitchText());
         $this->UpdateHidden();
         $this->UpdateTile();
+        $this->NotifyOverview();
+    }
+
+    /** Hausübersicht der Zentrale nur bei Änderung der Kurzinfo anstoßen. */
+    private function NotifyOverview(): void
+    {
+        $hash = md5($this->GetState());
+        if ($hash === $this->ReadAttributeString('OverviewHash')) {
+            return;
+        }
+        $this->WriteAttributeString('OverviewHash', $hash);
+        $central = $this->GetCentralID();
+        if ($central > 0 && IPS_GetInstance($central)['InstanceStatus'] === 102) {
+            try {
+                @HZZ_RoomChanged($central);
+            } catch (\Throwable $e) {
+            }
+        }
     }
 
     /** Sollwert neu ermitteln und fest an alle Geräte senden (z. B. wenn die Zentrale wieder da ist). */
@@ -426,6 +454,12 @@ class HeizungRaum extends IPSModule
             'window'   => (bool) $this->GetValue('Fenster'),
             'override' => (int) $this->GetValue('OverrideBis') > time(),
             'boost'    => (bool) $this->GetValue('Boost'),
+            'id'       => $this->InstanceID,
+            'name'     => IPS_GetName($this->InstanceID),
+            'ist'      => (float) $this->GetValue('Ist'),
+            'soll'     => (float) $this->GetValue('Soll'),
+            'reason'   => (string) $this->GetValue('Grund'),
+            'fault'    => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
         ]);
     }
 
@@ -763,7 +797,60 @@ class HeizungRaum extends IPSModule
             $stale = $stale || $v['stale'];
         }
         $this->SetValueIfChanged('Ventil', $parts ? implode(' / ', $parts) : '–');
-        $this->SetValueIfChanged('Stoerung', $stale);
+        $this->UpdateFault();
+    }
+
+    /** Geräte-Erreichbarkeit: Thermostat, Stellantriebe und Fensterkontakte, die länger nichts gemeldet haben. */
+    private function UpdateFault(): void
+    {
+        $minutes = (int) ($this->GetSettings()['deviceTimeout'] ?? 120);
+        $ids = [];
+        if ($minutes > 0) {
+            $ids[] = $this->GetTempID();
+            foreach ($this->GetList('Valves') as $row) {
+                $ids[] = (int) ($row['VariableID'] ?? 0);
+            }
+            foreach ($this->GetWindowRows() as $row) {
+                $ids[] = $row['VariableID'];
+            }
+        } elseif ($this->ReadPropertyInteger('ValveStaleHours') > 0) {
+            // ältere Einstellung, nur noch wirksam, wenn die Überwachung in der Zentrale aus ist
+            $minutes = $this->ReadPropertyInteger('ValveStaleHours') * 60;
+            foreach ($this->GetList('Valves') as $row) {
+                $ids[] = (int) ($row['VariableID'] ?? 0);
+            }
+        }
+        $problems = [];
+        foreach (array_unique($ids) as $id) {
+            if ($id <= 0 || !IPS_VariableExists($id)) {
+                continue;
+            }
+            $updated = (int) IPS_GetVariable($id)['VariableUpdated'];
+            if (time() - $updated > $minutes * 60) {
+                $name = $this->DeviceName($id);
+                if (!isset($problems[$name])) {
+                    $problems[$name] = $name . ' nicht erreichbar seit ' . ($updated >= mktime(0, 0, 0) ? date('H:i', $updated) : date('d.m. H:i', $updated));
+                }
+            }
+        }
+        $text = $problems ? implode(' · ', array_values($problems)) : 'OK';
+        $old = (string) $this->GetValue('Stoerung');
+        if ($old !== $text) {
+            $this->SetValue('Stoerung', $text);
+            $this->LogEvent($text === 'OK' ? 'Störung behoben' : 'Störung: ' . $text);
+        }
+    }
+
+    /** Name des Geräts: die Instanz über der Variable, sonst die Variable selbst. */
+    private function DeviceName(int $id): string
+    {
+        $parent = IPS_GetParent($id);
+        return ($parent > 0 && IPS_InstanceExists($parent)) ? IPS_GetName($parent) : IPS_GetName($id);
+    }
+
+    private function HasFault(): bool
+    {
+        return (string) $this->GetValue('Stoerung') !== 'OK' && (string) $this->GetValue('Stoerung') !== '';
     }
 
     private function ReadValves(): array
@@ -1081,10 +1168,10 @@ class HeizungRaum extends IPSModule
             [1, 31, [[5, 30, HZHelper::MODE_KOMFORT], [8, 0, HZHelper::MODE_ECO], [16, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
             [2, 32, [[7, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
             [3, 64, [[7, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
-        ], 13);
+        ], 14);
         $this->EnsureSchedule('PlanFeiertag', 'Wochenplan Feiertag', $reset, [
             [1, 127, [[8, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
-        ], 14);
+        ], 15);
     }
 
     private function EnsureSchedule(string $ident, string $name, bool $reset, array $groups, int $position): int
@@ -1279,6 +1366,16 @@ class HeizungRaum extends IPSModule
         $this->SetValueIfChanged('Protokoll', $this->LogHtml($log));
     }
 
+    /** Ereignis ohne Moduswechsel ins Schaltprotokoll (z. B. Störung). */
+    private function LogEvent(string $text): void
+    {
+        $log = json_decode((string) $this->ReadAttributeString('Log'), true) ?: [];
+        array_unshift($log, ['t' => time(), 'm' => (int) $this->GetValue('AktiverModus'), 's' => round((float) $this->GetValue('Soll'), 1), 'r' => $text]);
+        $log = array_slice($log, 0, self::LOG_MAX);
+        $this->WriteAttributeString('Log', json_encode($log));
+        $this->SetValueIfChanged('Protokoll', $this->LogHtml($log));
+    }
+
     private function LogEntries(): array
     {
         $out = [];
@@ -1459,7 +1556,7 @@ class HeizungRaum extends IPSModule
             'temps'       => $temps,
             'boostMinutes' => (int) $settings['boostMinutes'],
             'nextHoliday' => (string) $settings['nextHoliday'],
-            'fault'       => (bool) $this->GetValue('Stoerung'),
+            'fault'       => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
             'log'         => $this->LogEntries(),
         ];
     }

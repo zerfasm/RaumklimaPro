@@ -48,6 +48,13 @@ class HeizungZentrale extends IPSModule
         $this->RegisterPropertyInteger('DutyCycleID', 0);
         $this->RegisterPropertyInteger('DutyCycleLimit', 80);
 
+        // Geräte-Erreichbarkeit: Störung, wenn ein Gerät länger nichts meldet (0 = aus)
+        $this->RegisterPropertyInteger('DeviceTimeoutMinutes', 120);
+
+        $this->RegisterTimer('PresenceTimer', 0, 'HZZ_PresenceCheck($_IPS[\'TARGET\']);');
+
+        $this->SetVisualizationType(1); // Kachel "Hausübersicht"
+
         $this->RegisterAttributeString('DayKey', '');
         $this->RegisterAttributeFloat('DaySum', 0.0);
         $this->RegisterAttributeInteger('DayCount', 0);
@@ -75,6 +82,12 @@ class HeizungZentrale extends IPSModule
         $this->RegisterVariableFloat('AussenMittel', 'Außentemperatur Tagesmittel (gestern)', '~Temperature', 41);
         $this->RegisterVariableInteger('FensterOffen', 'Räume mit offenem Fenster', '', 50);
         $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
+        $isNew = @IPS_GetObjectIDByIdent('AbwesendNach', $this->InstanceID) === false;
+        $this->RegisterVariableInteger('AbwesendNach', 'Abwesend nach', 'HZ.Minuten', 11);
+        $this->EnableAction('AbwesendNach');
+        if ($isNew) {
+            $this->SetValue('AbwesendNach', 30);
+        }
 
         // Anzeige-Schalter der Zentrale aus Version 1.1 bis 1.3 entfernen (Schalter liegen nur noch im Raum)
         foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
@@ -138,7 +151,16 @@ class HeizungZentrale extends IPSModule
             return;
         }
         if ($Message === VM_UPDATE && $SenderID === $this->ReadPropertyInteger('PresenceID') && $Data[1]) {
-            $this->NotifyRooms();
+            if ((bool) $Data[0]) {
+                // jemand ist zurück: sofort
+                $this->SetTimerInterval('PresenceTimer', 0);
+                $this->NotifyRooms();
+            } else {
+                // niemand da: erst nach der eingestellten Zeit Abwesend
+                $this->SetTimerInterval('PresenceTimer', ((int) $this->GetValue('AbwesendNach') * 60 + 5) * 1000);
+                $this->NotifyRooms();
+            }
+            $this->UpdateOverview();
         }
     }
 
@@ -157,6 +179,10 @@ class HeizungZentrale extends IPSModule
                 if ((int) $Value > time()) {
                     $this->SetValue('Hausmodus', HZHelper::HOUSE_URLAUB);
                 }
+                $this->NotifyRooms();
+                break;
+            case 'AbwesendNach':
+                $this->SetValue('AbwesendNach', max(0, (int) $Value));
                 $this->NotifyRooms();
                 break;
             default:
@@ -210,6 +236,7 @@ class HeizungZentrale extends IPSModule
         }
         $this->SetValue('FensterOffen', $windows);
         $this->SetValue('Overrides', $overrides);
+        $this->UpdateOverview();
     }
 
     /** Einstellungen für die Raum-Instanzen als JSON. */
@@ -221,7 +248,8 @@ class HeizungZentrale extends IPSModule
             $effective = HZHelper::HOUSE_AUS;
         } elseif ($house === HZHelper::HOUSE_AUTO && $this->ReadPropertyBoolean('PresenceAutoAway')) {
             $presence = $this->ReadPropertyInteger('PresenceID');
-            if ($presence > 0 && IPS_VariableExists($presence) && !GetValue($presence)) {
+            if ($presence > 0 && IPS_VariableExists($presence) && !GetValue($presence)
+                && time() - (int) IPS_GetVariable($presence)['VariableChanged'] >= (int) $this->GetValue('AbwesendNach') * 60) {
                 $effective = HZHelper::HOUSE_ABWESEND;
             }
         }
@@ -244,6 +272,7 @@ class HeizungZentrale extends IPSModule
             'preheatHours'    => $this->ReadPropertyInteger('VacationPreheatHours'),
             'dutyCycle'       => $this->ReadDutyCycle(),
             'dutyCycleLimit'  => $this->ReadPropertyInteger('DutyCycleLimit'),
+            'deviceTimeout'   => $this->ReadPropertyInteger('DeviceTimeoutMinutes'),
         ]);
     }
 
@@ -276,8 +305,86 @@ class HeizungZentrale extends IPSModule
     public function NotifyRooms()
     {
         foreach ($this->GetRooms() as $room) {
-            @HZR_Update($room);
+            try {
+                @HZR_Update($room);
+            } catch (\Throwable $e) {
+            }
         }
+        $this->UpdateOverview();
+    }
+
+    /** Verzögerung "Abwesend nach" ist abgelaufen. */
+    public function PresenceCheck()
+    {
+        $this->SetTimerInterval('PresenceTimer', 0);
+        $this->NotifyRooms();
+    }
+
+    // ------------------------------------------------------------------ Hausübersicht (Kachel)
+
+    /** Wird von den Räumen aufgerufen, wenn sich ihre Kurzinfo ändert. */
+    public function RoomChanged()
+    {
+        $this->UpdateOverview();
+    }
+
+    public function GetVisualizationTile()
+    {
+        $html = file_get_contents(__DIR__ . '/module.html');
+        return $html . '<script>handleMessage(' . json_encode(json_encode($this->BuildOverview())) . ');</script>';
+    }
+
+    private function UpdateOverview(): void
+    {
+        $this->UpdateVisualizationValue(json_encode($this->BuildOverview()));
+    }
+
+    private function BuildOverview(): array
+    {
+        $rooms = [];
+        $windows = 0;
+        $faults = 0;
+        foreach ($this->GetRooms() as $room) {
+            $state = json_decode((string) @HZR_GetState($room), true);
+            if (!is_array($state)) {
+                continue;
+            }
+            $windows += !empty($state['window']) ? 1 : 0;
+            $faults += !empty($state['fault']) ? 1 : 0;
+            $rooms[] = [
+                'id'     => $room,
+                'name'   => (string) ($state['name'] ?? IPS_GetName($room)),
+                'ist'    => (float) ($state['ist'] ?? 0),
+                'soll'   => (float) ($state['soll'] ?? 0),
+                'mode'   => (int) ($state['mode'] ?? 0),
+                'reason' => (string) ($state['reason'] ?? ''),
+                'window' => !empty($state['window']),
+                'fault'  => (string) ($state['fault'] ?? ''),
+            ];
+        }
+        usort($rooms, function ($a, $b) {
+            return strnatcasecmp($a['name'], $b['name']);
+        });
+        $settings = json_decode($this->GetSettings(), true);
+        $houseNames = ['Auto', 'Abwesend', 'Urlaub', 'Aus'];
+        $house = (int) $this->GetValue('Hausmodus');
+        $presence = $this->ReadPropertyInteger('PresenceID');
+        $presenceText = ($presence > 0 && IPS_VariableExists($presence)) ? (GetValue($presence) ? 'Anwesend' : 'Niemand da') : '';
+        return [
+            'name'        => IPS_GetName($this->InstanceID),
+            'house'       => $houseNames[$house] ?? 'Auto',
+            'presence'    => $presenceText,
+            'summer'      => (bool) $this->GetValue('Sommerbetrieb'),
+            'nextHoliday' => (string) $this->GetValue('NaechsterFeiertag'),
+            'windows'     => $windows,
+            'faults'      => $faults,
+            'rooms'       => $rooms,
+            'modes'       => HZHelper::MODE_NAMES,
+            'colors'      => array_map(function ($c) {
+                return sprintf('#%06X', $c);
+            }, HZHelper::MODE_COLORS),
+            'effective'   => $houseNames[(int) $settings['houseMode']] ?? 'Auto',
+        ];
     }
 
     public function GetConfigurationForm()
