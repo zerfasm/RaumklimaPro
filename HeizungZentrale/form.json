@@ -5,7 +5,12 @@
             "caption": "Feiertage",
             "expanded": true,
             "items": [
-                { "type": "Select", "name": "Bundesland", "caption": "Bundesland", "options": [] },
+                {
+                    "type": "Select",
+                    "name": "Bundesland",
+                    "caption": "Bundesland",
+                    "options": []
+                },
                 {
                     "type": "List",
                     "name": "ExtraHolidays",
@@ -14,8 +19,24 @@
                     "delete": true,
                     "rowCount": 5,
                     "columns": [
-                        { "caption": "Datum", "name": "Date", "width": "140px", "add": "24.12.", "edit": { "type": "ValidationTextBox" } },
-                        { "caption": "Name", "name": "Name", "width": "auto", "add": "Heiligabend", "edit": { "type": "ValidationTextBox" } }
+                        {
+                            "caption": "Datum",
+                            "name": "Date",
+                            "width": "140px",
+                            "add": "24.12.",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Name",
+                            "name": "Name",
+                            "width": "auto",
+                            "add": "Heiligabend",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        }
                     ]
                 }
             ]
@@ -24,61 +45,216 @@
             "type": "ExpansionPanel",
             "caption": "Standardtemperaturen (gelten für neue Räume)",
             "items": [
-                { "type": "NumberSpinner", "name": "DefFrost", "caption": "Frostschutz", "digits": 1, "suffix": " °C", "minimum": 5, "maximum": 30 },
-                { "type": "NumberSpinner", "name": "DefAbwesend", "caption": "Abwesend", "digits": 1, "suffix": " °C", "minimum": 5, "maximum": 30 },
-                { "type": "NumberSpinner", "name": "DefEco", "caption": "Eco", "digits": 1, "suffix": " °C", "minimum": 5, "maximum": 30 },
-                { "type": "NumberSpinner", "name": "DefNacht", "caption": "Nacht", "digits": 1, "suffix": " °C", "minimum": 5, "maximum": 30 },
-                { "type": "NumberSpinner", "name": "DefKomfort", "caption": "Komfort", "digits": 1, "suffix": " °C", "minimum": 5, "maximum": 30 },
-                { "type": "Button", "caption": "Auf alle Räume übertragen (überschreibt Raumwerte)", "onClick": "HZZ_ApplyDefaultsToRooms($id);", "confirm": "Alle Raumtemperaturen überschreiben?" }
+                {
+                    "type": "NumberSpinner",
+                    "name": "DefFrost",
+                    "caption": "Frostschutz",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 5,
+                    "maximum": 30
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DefAbwesend",
+                    "caption": "Abwesend",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 5,
+                    "maximum": 30
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DefEco",
+                    "caption": "Eco",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 5,
+                    "maximum": 30
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DefNacht",
+                    "caption": "Nacht",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 5,
+                    "maximum": 30
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DefKomfort",
+                    "caption": "Komfort",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 5,
+                    "maximum": 30
+                },
+                {
+                    "type": "Button",
+                    "caption": "Auf alle Räume übertragen (überschreibt Raumwerte)",
+                    "onClick": "HZZ_ApplyDefaultsToRooms($id);",
+                    "confirm": "Alle Raumtemperaturen überschreiben?"
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Verhalten",
             "items": [
-                { "type": "NumberSpinner", "name": "BoostMinutes", "caption": "Boost-Dauer", "suffix": " min", "minimum": 5, "maximum": 180 },
                 {
-                    "type": "Select", "name": "OverrideMode", "caption": "Manuelle Änderung gilt",
+                    "type": "NumberSpinner",
+                    "name": "BoostMinutes",
+                    "caption": "Boost-Dauer",
+                    "suffix": " min",
+                    "minimum": 5,
+                    "maximum": 180
+                },
+                {
+                    "type": "Select",
+                    "name": "OverrideMode",
+                    "caption": "Manuelle Änderung gilt",
                     "options": [
-                        { "caption": "bis zum nächsten Schaltpunkt", "value": 0 },
-                        { "caption": "für eine feste Dauer", "value": 1 }
+                        {
+                            "caption": "bis zum nächsten Schaltpunkt",
+                            "value": 0
+                        },
+                        {
+                            "caption": "für eine feste Dauer",
+                            "value": 1
+                        }
                     ]
                 },
-                { "type": "NumberSpinner", "name": "OverrideMinutes", "caption": "Dauer bei fester Dauer oder fest gewählter Betriebsart", "suffix": " min", "minimum": 15, "maximum": 1440 },
-                { "type": "NumberSpinner", "name": "WindowDelayOpen", "caption": "Fenster: Verzug beim Öffnen", "suffix": " s", "minimum": 0, "maximum": 900 },
-                { "type": "NumberSpinner", "name": "WindowDelayClose", "caption": "Fenster: Verzug beim Schließen", "suffix": " s", "minimum": 0, "maximum": 900 },
-                { "type": "NumberSpinner", "name": "MinTemp", "caption": "Sicherheits-Frostgrenze", "digits": 1, "suffix": " °C", "minimum": 3, "maximum": 10 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "OverrideMinutes",
+                    "caption": "Dauer bei fester Dauer oder fest gewählter Betriebsart",
+                    "suffix": " min",
+                    "minimum": 15,
+                    "maximum": 1440
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WindowDelayOpen",
+                    "caption": "Fenster: Verzug beim Öffnen",
+                    "suffix": " s",
+                    "minimum": 0,
+                    "maximum": 900
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WindowDelayClose",
+                    "caption": "Fenster: Verzug beim Schließen",
+                    "suffix": " s",
+                    "minimum": 0,
+                    "maximum": 900
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "MinTemp",
+                    "caption": "Sicherheits-Frostgrenze",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 3,
+                    "maximum": 10
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Anwesenheit",
             "items": [
-                { "type": "SelectVariable", "name": "PresenceID", "caption": "Anwesenheit (Boolean, true = jemand zu Hause)" },
-                { "type": "CheckBox", "name": "PresenceAutoAway", "caption": "Bei Abwesenheit automatisch Hausmodus Abwesend" }
+                {
+                    "type": "SelectVariable",
+                    "name": "PresenceID",
+                    "caption": "Anwesenheit (Boolean, true = jemand zu Hause)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "PresenceAutoAway",
+                    "caption": "Bei Abwesenheit automatisch Hausmodus Abwesend"
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Sommerabschaltung",
             "items": [
-                { "type": "SelectVariable", "name": "OutdoorID", "caption": "Außentemperatur" },
-                { "type": "CheckBox", "name": "SummerEnabled", "caption": "Sommerabschaltung aktiv" },
-                { "type": "NumberSpinner", "name": "SummerThreshold", "caption": "Tagesmittel ab", "digits": 1, "suffix": " °C" },
-                { "type": "NumberSpinner", "name": "SummerDays", "caption": "an aufeinanderfolgenden Tagen", "minimum": 1, "maximum": 10 }
+                {
+                    "type": "SelectVariable",
+                    "name": "OutdoorID",
+                    "caption": "Außentemperatur"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "SummerEnabled",
+                    "caption": "Sommerabschaltung aktiv"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SummerThreshold",
+                    "caption": "Tagesmittel ab",
+                    "digits": 1,
+                    "suffix": " °C"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SummerDays",
+                    "caption": "an aufeinanderfolgenden Tagen",
+                    "minimum": 1,
+                    "maximum": 10
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Urlaub",
             "items": [
-                { "type": "NumberSpinner", "name": "VacationPreheatHours", "caption": "Vor dem Urlaubsende vorheizen", "suffix": " h", "minimum": 0, "maximum": 48 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "VacationPreheatHours",
+                    "caption": "Vor dem Urlaubsende vorheizen",
+                    "suffix": " h",
+                    "minimum": 0,
+                    "maximum": 48
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Funk (Duty Cycle)",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Schutz der Funkzeit: Jeder Raum wiederholt einen unveränderten Sollwert höchstens alle 5 Minuten und sendet höchstens 12-mal pro Stunde. Nach einem Neustart senden die Räume nacheinander."
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "DutyCycleID",
+                    "caption": "Duty Cycle der CCU in % (optional, z. B. DUTY_CYCLE des Funk-Interfaces)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DutyCycleLimit",
+                    "caption": "Ab dieser Auslastung nicht senden",
+                    "suffix": " %",
+                    "minimum": 30,
+                    "maximum": 95
+                }
             ]
         }
     ],
     "actions": [
-        { "type": "Button", "caption": "Alle Räume jetzt aktualisieren", "onClick": "HZZ_NotifyRooms($id);" },
-        { "type": "Button", "caption": "Feiertagsprüfung jetzt ausführen", "onClick": "HZZ_RefreshHoliday($id);" }
+        {
+            "type": "Button",
+            "caption": "Alle Räume jetzt aktualisieren",
+            "onClick": "HZZ_NotifyRooms($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Feiertagsprüfung jetzt ausführen",
+            "onClick": "HZZ_RefreshHoliday($id);"
+        }
     ],
     "status": []
 }

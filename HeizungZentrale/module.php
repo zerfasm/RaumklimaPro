@@ -44,6 +44,10 @@ class HeizungZentrale extends IPSModule
         // Urlaub
         $this->RegisterPropertyInteger('VacationPreheatHours', 3);
 
+        // Funk: Duty Cycle der CCU (Variable in %), darüber senden die Räume nicht
+        $this->RegisterPropertyInteger('DutyCycleID', 0);
+        $this->RegisterPropertyInteger('DutyCycleLimit', 80);
+
         $this->RegisterAttributeString('DayKey', '');
         $this->RegisterAttributeFloat('DaySum', 0.0);
         $this->RegisterAttributeInteger('DayCount', 0);
@@ -115,7 +119,10 @@ class HeizungZentrale extends IPSModule
     public function ResyncRooms()
     {
         $this->SetTimerInterval('ResyncRooms', 0);
-        foreach ($this->GetRooms() as $room) {
+        foreach ($this->GetRooms() as $i => $room) {
+            if ($i > 0) {
+                IPS_Sleep(1500); // gestaffelt senden, nicht alle Räume gleichzeitig (Duty Cycle)
+            }
             try {
                 @HZR_Resync($room);
             } catch (\Throwable $e) {
@@ -235,6 +242,8 @@ class HeizungZentrale extends IPSModule
             'extraHolidays'   => $this->GetExtraHolidays(),
             'vacationUntil'   => (int) $this->GetValue('UrlaubBis'),
             'preheatHours'    => $this->ReadPropertyInteger('VacationPreheatHours'),
+            'dutyCycle'       => $this->ReadDutyCycle(),
+            'dutyCycleLimit'  => $this->ReadPropertyInteger('DutyCycleLimit'),
         ]);
     }
 
@@ -299,6 +308,12 @@ class HeizungZentrale extends IPSModule
             4 => $this->ReadPropertyFloat('DefNacht'),
             5 => $this->ReadPropertyFloat('DefKomfort'),
         ];
+    }
+
+    private function ReadDutyCycle(): float
+    {
+        $id = $this->ReadPropertyInteger('DutyCycleID');
+        return ($id > 0 && IPS_VariableExists($id)) ? (float) GetValue($id) : -1.0;
     }
 
     private function GetExtraHolidays(): array

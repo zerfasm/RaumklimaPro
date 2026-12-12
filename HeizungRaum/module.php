@@ -49,6 +49,8 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeInteger('BoostStart', 0);
         $this->RegisterAttributeString('Log', '[]');
         $this->RegisterAttributeBoolean('DeviceBoostSeen', false);
+        $this->RegisterAttributeInteger('LastSendTime', 0);
+        $this->RegisterAttributeString('SendLog', '[]');
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -94,6 +96,7 @@ class HeizungRaum extends IPSModule
         $this->EnableAction('FeiertagWieSonntag');
         $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 41);
         $this->RegisterVariableBoolean('Stoerung', 'Störung', '~Alert', 42);
+        $this->RegisterVariableString('Funkpause', 'Funkpause', '', 44);
         $this->RegisterVariableString('Protokoll', 'Schaltprotokoll', '~HTMLBox', 43);
 
         $pos = 50;
@@ -927,16 +930,28 @@ class HeizungRaum extends IPSModule
 
     // ------------------------------------------------------------------ Schreiben
 
+    // Funkbudget (Duty Cycle): Wiederholungen ohne neuen Sollwert höchstens alle 5 min,
+    // höchstens 12 Wiederholungen und 30 Sendungen insgesamt je Stunde und Raum, Pause bei hoher Auslastung der CCU.
+    private const REPEAT_SECONDS = 300;
+    private const MAX_REPEATS_PER_HOUR = 12; // Wiederholungen ohne neuen Sollwert
+    private const MAX_SENDS_PER_HOUR = 30;   // alle Sendungen zusammen (Schutz gegen Schleifen)
+
     private function WriteSetpoint(float $setpoint): void
     {
         $force = $this->ReadAttributeBoolean('ForceWrite');
+        $now = time();
         // Abgleich alle 15 Minuten: Schreibvorgänge, die das Gerät nie bestätigt hat, erneut senden
-        $sync = time() - $this->ReadAttributeInteger('LastSync') >= 15 * 60;
+        $sync = $now - $this->ReadAttributeInteger('LastSync') >= 15 * 60;
         if ($sync) {
-            $this->WriteAttributeInteger('LastSync', time());
+            $this->WriteAttributeInteger('LastSync', $now);
         }
         $lastWrite = $this->ReadAttributeInteger('LastWriteTime');
-        $written = false;
+        $changed = abs($this->ReadAttributeFloat('LastWritten') - $setpoint) >= 0.05;
+        // Ohne neuen Sollwert nur wiederholen, wenn die letzte Sendung lange genug her ist (verzögerte Rückmeldungen)
+        $repeatOk = $now - $this->ReadAttributeInteger('LastSendTime') >= self::REPEAT_SECONDS;
+
+        // Wer müsste etwas bekommen?
+        $jobs = [];
         $hm = $this->HMID();
         $hmSet = $this->HMVar('SET_TEMPERATURE');
         if ($hm > 0 && $hmSet > 0) {
@@ -946,39 +961,95 @@ class HeizungRaum extends IPSModule
             $notManual = $cm > 0 && (int) GetValue($cm) !== 1;
             $differs = abs((float) GetValue($hmSet) - $setpoint) >= 0.05;
             $unconfirmed = $sync && $lastWrite > 0 && (int) IPS_GetVariable($hmSet)['VariableUpdated'] < $lastWrite;
-            if ($force || $differs || $notManual || $unconfirmed) {
-                $this->SendDebug('Homematic', 'MANU_MODE ' . $setpoint . ($notManual ? ' (Gerät war nicht auf Manu)' : ''), 0);
-                if (!function_exists('HM_WriteValueFloat') || @HM_WriteValueFloat($hm, 'MANU_MODE', $setpoint) === false) {
-                    $this->LogMessage('Solltemperatur konnte nicht an das Homematic-Gerät gesendet werden', KL_WARNING);
-                }
-                $written = true;
+            if ($changed || (($force || $differs || $notManual || $unconfirmed) && $repeatOk)) {
+                $jobs[] = ['hm', $hm, $notManual ? ' (Gerät war nicht auf Manu)' : ''];
             }
         }
         foreach ($this->GetSetpointTargets() as $id) {
             $differs = abs((float) GetValue($id) - $setpoint) >= 0.05;
             $unconfirmed = $sync && $lastWrite > 0 && (int) IPS_GetVariable($id)['VariableUpdated'] < $lastWrite;
-            if (!$force && !$differs && !$unconfirmed) {
-                continue; // Funkbudget schonen: nur bei Änderung senden
+            if (($changed && $differs) || (($force || $differs || $unconfirmed) && $repeatOk)) {
+                $jobs[] = ['var', $id, ''];
             }
-            if ($force || $unconfirmed) {
-                $this->SendDebug('Sync', ($force ? 'Fest senden' : 'Unbestätigt, erneut senden') . ' an ' . $id . ': ' . $setpoint, 0);
-            }
-            $ok = @RequestAction($id, $setpoint);
-            if ($ok === false) {
-                $this->LogMessage('Solltemperatur konnte nicht an Variable ' . $id . ' gesendet werden', KL_WARNING);
-            }
-            $written = true;
         }
-        if ($written || abs($this->ReadAttributeFloat('LastWritten') - $setpoint) >= 0.05) {
-            if (abs($this->ReadAttributeFloat('LastWritten') - $setpoint) >= 0.05) {
+
+        if ($jobs) {
+            $pause = $this->SendPauseReason(count($jobs), !$changed);
+            if ($pause !== '') {
+                $this->SendDebug('Funk', 'Senden verschoben: ' . $pause, 0);
+                if ((string) $this->GetValue('Funkpause') === '') {
+                    $this->LogMessage('Raum pausiert das Senden (Schutz Duty Cycle): ' . $pause, KL_WARNING);
+                }
+                $this->SetValueIfChanged('Funkpause', $pause);
+                return; // nichts als erledigt markieren, beim nächsten Durchlauf erneut prüfen
+            }
+            $this->SetValueIfChanged('Funkpause', '');
+            foreach ($jobs as [$type, $id, $note]) {
+                if ($type === 'hm') {
+                    $this->SendDebug('Homematic', 'MANU_MODE ' . $setpoint . $note, 0);
+                    if (!function_exists('HM_WriteValueFloat') || @HM_WriteValueFloat($id, 'MANU_MODE', $setpoint) === false) {
+                        $this->LogMessage('Solltemperatur konnte nicht an das Homematic-Gerät gesendet werden', KL_WARNING);
+                    }
+                } else {
+                    $this->SendDebug('Funk', 'Sende an ' . $id . ': ' . $setpoint . ($force ? ' (fest)' : ''), 0);
+                    if (@RequestAction($id, $setpoint) === false) {
+                        $this->LogMessage('Solltemperatur konnte nicht an Variable ' . $id . ' gesendet werden', KL_WARNING);
+                    }
+                }
+            }
+            $this->NoteSends(count($jobs), !$changed);
+            $this->WriteAttributeInteger('LastSendTime', $now);
+        }
+        if ($jobs || $changed) {
+            if ($changed) {
                 $this->WriteAttributeFloat('PrevWritten', $this->ReadAttributeFloat('LastWritten'));
             }
             $this->WriteAttributeFloat('LastWritten', $setpoint);
-            $this->WriteAttributeInteger('LastWriteTime', time());
+            $this->WriteAttributeInteger('LastWriteTime', $now);
         }
-        if ($force) {
-            $this->WriteAttributeBoolean('ForceWrite', false);
+        if ($force && ($repeatOk || $jobs)) {
+            $this->WriteAttributeBoolean('ForceWrite', false); // sonst bleibt das feste Senden vorgemerkt
         }
+    }
+
+    /** Grund für eine Sendepause oder leer: Stundenbudget erschöpft oder Duty Cycle der CCU zu hoch. */
+    private function SendPauseReason(int $count, bool $repeat): string
+    {
+        $log = $this->RecentSends();
+        if (count($log) + $count > self::MAX_SENDS_PER_HOUR) {
+            return 'mehr als ' . self::MAX_SENDS_PER_HOUR . ' Sendungen in einer Stunde';
+        }
+        $repeats = count(array_filter($log, function ($e) {
+            return $e[1];
+        }));
+        if ($repeat && $repeats + $count > self::MAX_REPEATS_PER_HOUR) {
+            return 'mehr als ' . self::MAX_REPEATS_PER_HOUR . ' Wiederholungen in einer Stunde';
+        }
+        $s = $this->GetSettings();
+        $duty = (float) ($s['dutyCycle'] ?? -1);
+        $limit = (float) ($s['dutyCycleLimit'] ?? 80);
+        if ($duty >= 0 && $duty >= $limit) {
+            return 'Duty Cycle ' . round($duty) . ' %';
+        }
+        return '';
+    }
+
+    /** Sendungen der letzten Stunde: [Zeit, Wiederholung ja/nein]. */
+    private function RecentSends(): array
+    {
+        $log = json_decode((string) $this->ReadAttributeString('SendLog'), true) ?: [];
+        return array_values(array_filter($log, function ($e) {
+            return is_array($e) && $e[0] > time() - 3600;
+        }));
+    }
+
+    private function NoteSends(int $count, bool $repeat): void
+    {
+        $log = $this->RecentSends();
+        for ($i = 0; $i < $count; $i++) {
+            $log[] = [time(), $repeat];
+        }
+        $this->WriteAttributeString('SendLog', json_encode($log));
     }
 
     private function IsReadonlyBoostSwitch(): bool
@@ -1303,7 +1374,7 @@ class HeizungRaum extends IPSModule
             'Next'    => ['NaechsteSchaltungen'],
             'Protokoll' => ['Protokoll'],
             'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag']),
-            'Stoerung' => ['Stoerung'],
+            'Stoerung' => ['Stoerung', 'Funkpause'],
             'Override' => ['OverrideBis'],
         ];
         $show = $this->GetShowEffective();
