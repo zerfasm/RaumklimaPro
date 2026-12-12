@@ -262,6 +262,10 @@ class HeizungRaum extends IPSModule
                     $this->SetValue($Ident, $this->ClampTemp((float) $Value));
                 } elseif (strpos($Ident, 'Anzeige_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 8)])) {
                     $this->SetValue($Ident, (bool) $Value);
+                    if ($Ident === 'Anzeige_Temps') {
+                        // "Einstellungen anzeigen" schaltet die Wochenpläne mit um; "Wochenpläne anzeigen" kann sie danach jederzeit allein wieder einblenden
+                        $this->SetValue('Anzeige_Plaene', (bool) $Value);
+                    }
                 } else {
                     throw new Exception('Unbekannter Ident: ' . $Ident);
                 }
@@ -1384,7 +1388,6 @@ class HeizungRaum extends IPSModule
         ];
         $show = $this->GetShowEffective();
         $show['Feuchte'] = $show['Feuchte'] && $this->GetHumidityID() > 0; // ohne Quelle nichts anzeigen
-        $show['Plaene'] = $show['Plaene'] && $show['Temps']; // Wochenpläne nur mit "Einstellungen anzeigen"
         $show['Funkpause'] = $show['Stoerung'] && (string) $this->GetValue('Funkpause') !== ''; // nur bei aktiver Pause
         // Sammelschalter "Einstellungen": blendet auch alle anderen Anzeige-Schalter aus
         foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
