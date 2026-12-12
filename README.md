@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.4.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.5.
 
 Autor: Zerfasm
 
@@ -142,6 +142,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.8.5 | Das Formular des Raums nennt oben im Klartext, welche eingetragene Variable (Feld, Gerät, Name, ID) ausgetragen werden muss. Statuscode 202 fällt auf „inaktiv“ zurück, falls Symcon das Modul noch nicht neu geladen hat. |
 | 1.8.4 | Variablen eines klassischen Homematic-Thermostats (Kanal mit Betriebsmodus) werden als Schreibziel generell abgelehnt (Status 202). Solche Thermostate, auch ein Heizkörperthermostat ohne Wandthermostat, unter „Homematic (klassisch)“ wählen. |
 | 1.8.3 | Schutz: Nur lesbare Homematic-Variablen (Betriebsmodus, Boost Status, Ventilöffnung, Ist-Werte …) und Variablen des gewählten Homematic-Geräts werden als Schreibziel abgelehnt (Status 202), Symcon schreibt dort nie hin. |
 | 1.8.2 | Luftfeuchte wird auch ohne eigenes Feld gefunden: im Homematic-Thermostat (ACTUAL_HUMIDITY oder HUMIDITY) oder im selben Gerät wie die Ist-Temperatur. |

@@ -158,9 +158,9 @@ class HeizungRaum extends IPSModule
         }
 
         if ($this->ReadPropertyInteger('HMInstanceID') > 0 && $this->HMVar('SET_TEMPERATURE') === 0) {
-            $this->SetStatus(201); // Homematic-Instanz ohne SET_TEMPERATURE: falscher Kanal
+            $this->SetStatusSafe(201); // Homematic-Instanz ohne SET_TEMPERATURE: falscher Kanal
         } elseif (count($this->GetSetpointTargetsChecked()[1]) > 0 || $this->IsReadonlyBoostSwitch()) {
-            $this->SetStatus(202); // nur lesbare Variable als Ziel eingetragen: wird nie beschrieben
+            $this->SetStatusSafe(202); // Homematic-Thermostat- oder nur lesbare Variable als Ziel: wird nie beschrieben
         } elseif ($this->GetTempID() === 0 || (count($this->GetSetpointTargets()) === 0 && $this->HMID() === 0)) {
             $this->SetStatus(104); // inaktiv: Pflichtfelder fehlen
         } else {
@@ -526,6 +526,44 @@ class HeizungRaum extends IPSModule
     /** Homematic-Datenpunkte, auf die nie geschrieben werden darf (nur lesbar bzw. Status). */
     private const READONLY_IDENTS = ['CONTROL_MODE', 'BOOST_STATE', 'VALVE_STATE', 'ACTUAL_TEMPERATURE', 'ACTUAL_HUMIDITY',
         'HUMIDITY', 'TEMPERATURE', 'WINDOW_OPEN_REPORTING', 'FAULT_REPORTING', 'BATTERY_STATE', 'LEVEL', 'SET_POINT_MODE'];
+
+    /** Eigene Fehlercodes setzen; kennt Symcon den Code noch nicht (Modul nicht neu geladen), stattdessen "inaktiv". */
+    private function SetStatusSafe(int $code): void
+    {
+        try {
+            $this->SetStatus($code);
+        } catch (\Throwable $e) {
+            $this->SetStatus(104);
+        }
+    }
+
+    /** Formular mit Klartext-Hinweis, welche eingetragene Variable das Modul nicht beschreibt. */
+    public function GetConfigurationForm()
+    {
+        $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $problems = [];
+        foreach ($this->GetSetpointTargetsChecked()[1] as $id) {
+            $problems[] = '„Solltemperatur schreiben an“: ' . $this->VarLabel($id);
+        }
+        if ($this->IsReadonlyBoostSwitch()) {
+            $problems[] = '„Boost-Schalter“: ' . $this->VarLabel($this->ReadPropertyInteger('BoostSwitchID'));
+        }
+        if ($problems && is_array($form)) {
+            array_unshift($form['elements'], [
+                'type'    => 'Label',
+                'bold'    => true,
+                'caption' => 'Bitte austragen, dorthin schreibt das Modul nicht (Homematic-Thermostat oder nur lesbar): '
+                    . implode(' · ', $problems)
+                    . '. Ein klassisches Homematic-Thermostat stattdessen unter „Homematic (klassisch)“ wählen.',
+            ]);
+        }
+        return json_encode($form);
+    }
+
+    private function VarLabel(int $id): string
+    {
+        return IPS_GetName(IPS_GetParent($id)) . ' › ' . IPS_GetName($id) . ' (ID ' . $id . ')';
+    }
 
     private function GetSetpointTargets(): array
     {
