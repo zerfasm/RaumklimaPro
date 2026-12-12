@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.7.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.
 
 Autor: Zerfasm
 
@@ -90,7 +90,7 @@ Thermostat dreht. Das eigene Echo nach einem Schreibvorgang wird dabei nicht als
 ## Anzeige-Schalter
 
 Jeder Raum hat eigene Schalter an/aus, die Variablen im WebFront und in der Kachel ein- und ausblenden:
-Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltung, Störung, „Override aktiv bis“ und Schaltprotokoll.
+Ist-Temperatur, Luftfeuchte, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltung, Störung, „Override aktiv bis“ und Schaltprotokoll.
 „Override aktiv bis“ und das Schaltprotokoll sind ab Werk ausgeblendet. Beide arbeiten trotzdem weiter.
 
 **Ventilposition** zeigt bei mehreren Stellantrieben alle Werte hintereinander in der eingestellten Reihenfolge, z. B. „3 % / 20 % / 15 %“.
@@ -141,6 +141,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.8 | Luftfeuchte als eigene Variable und in der Kachel, mit Anzeige-Schalter (Quelle: Homematic automatisch oder Feld „Luftfeuchte“). Ohne Quelle bleibt sie ausgeblendet. |
 | 1.7 | Klassisches Homematic direkt: Thermostat-Instanz wählen, Variablen automatisch, Soll per MANU_MODE, Boost per BOOST_MODE mit Restzeit, Fenster vom Thermostat. „Nächste Schaltung“ zeigt nur noch die nächste, mit Uhrzeit. Neues Schaltprotokoll (ab Werk aus). Status in der Kachel farbig je Modus, Fenster offen und Störung hervorgehoben. Ventilposition als „3 % / 20 % / 15 %“ (die Variable ist jetzt Text; eine bisherige Archivierung der Zahl beginnt neu). „Feiertag wie Sonntag“ hängt am Sammelschalter „Einstellungen“. |
 | 1.6 | Neuer Anzeige-Schalter „Override aktiv bis“, ab Werk aus. Wird vom Sammelschalter „Einstellungen anzeigen“ mit ausgeblendet. |
 | 1.5 | Neue Zeile „Status“ (Modus und Grund zusammen). „Aktiver Modus“ und „Grund“ bleiben für Skripte erhalten, sind aber ausgeblendet. |

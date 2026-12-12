@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: inherit; }
+    #root { height: 100%; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .between { justify-content: space-between; }
+    .wrap { flex-wrap: wrap; }
+    .muted { opacity: .7; font-size: 12px; }
+    .name { font-size: 16px; font-weight: 600; }
+    .chip { color: #111316; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
+    .big { font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+    .soll { font-size: 24px; font-weight: 600; min-width: 92px; text-align: center; }
+    .card { background: rgba(127,127,127,.12); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    .round { width: 40px; height: 40px; border-radius: 20px; border: 1px solid rgba(127,127,127,.5); background: transparent; font-size: 18px; }
+    .pill { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(127,127,127,.5); background: transparent; font-size: 13px; }
+    .pill.on { color: #111316; font-weight: 600; }
+    .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(127,127,127,.25); overflow: hidden; }
+    .bar > div { height: 100%; border-radius: 3px; }
+    .plan { position: relative; height: 26px; border-radius: 6px; overflow: hidden; flex: 1; background: rgba(127,127,127,.2); }
+    .seg { position: absolute; top: 0; bottom: 0; color: #111316; font-size: 11px; font-weight: 600; padding-left: 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; box-shadow: inset -2px 0 0 rgba(0,0,0,.25); }
+    .day { width: 60px; flex: none; font-size: 12px; }
+    .ticks { position: relative; flex: 1; height: 14px; font-size: 10px; opacity: .7; }
+    .ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+    .dot { width: 10px; height: 10px; border-radius: 5px; flex: none; display: inline-block; }
+    .switch { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 36px; padding: 0; border: 0; background: transparent; text-align: left; }
+    .track { width: 40px; height: 22px; border-radius: 11px; position: relative; flex: none; background: rgba(127,127,127,.4); }
+    .track.on { background: #4c9eff; }
+    .knob { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left .15s; }
+    .track.on .knob { left: 21px; }
+    .warn { color: #ff8a7a; }
+    .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="root">Lade ...</div>
+<script type="text/javascript" charset="UTF-8">
+    var S = null;
+    var ui = { tab: 'normal', settings: false };
+
+    function fmt(v) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + ' °C'; }
+    function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function hm(sec) { var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; }
+
+    function handleMessage(message) {
+        S = typeof message === 'string' ? JSON.parse(message) : message;
+        render();
+    }
+
+    function act(ident, value) { requestAction(ident, value); }
+    function toggleUi(key) { ui[key] = !ui[key]; render(); }
+    function setTab(tab) { ui.tab = tab; render(); }
+
+    function render() {
+        if (!S) { return; }
+        var c = S.colors, sh = S.show, h = '';
+        var modeColor = c[S.mode];
+
+        // Kopf
+        h += '<div class="row between"><span class="name">' + esc(S.name) + '</span>'
+            + '<span class="row"><span class="chip" style="background:' + modeColor + '">' + esc(S.modes[S.mode]) + '</span>'
+            + '<button class="round" style="width:32px;height:32px;font-size:14px" title="Einstellungen" aria-label="Einstellungen" onclick="toggleUi(\'settings\')">⚙</button></span></div>';
+
+        // Ist und Soll
+        h += '<div class="row wrap" style="gap:20px;align-items:flex-end">';
+        if (sh.Ist) {
+            h += '<div><div class="muted">Ist</div><div class="big">' + fmt(S.ist) + '</div>'
+                + (S.humidity !== null && sh.Feuchte ? '<div class="muted">Luftfeuchte ' + Math.round(S.humidity) + ' %</div>' : '') + '</div>';
+        }
+        if (sh.Soll) {
+            var sollText = S.mode === 0 ? 'Aus' : (S.mode === 6 ? 'Boost' : fmt(S.soll));
+            h += '<div><div class="muted">Soll</div><div class="row">'
+                + '<button class="round" aria-label="Solltemperatur senken" onclick="act(\'SollStep\', -0.5)">−</button>'
+                + '<span class="soll">' + sollText + '</span>'
+                + '<button class="round" aria-label="Solltemperatur erhöhen" onclick="act(\'SollStep\', 0.5)">+</button></div></div>';
+        }
+        h += '</div>';
+
+        // Ventile: alle Positionen hintereinander, darunter je Antrieb ein Balken
+        if (sh.Ventil && S.valves.length) {
+            h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="row between muted"><span>Ventil'
+                + (S.valves.length > 1 ? 'e (' + S.valves.length + ')' : '') + '</span><span style="font-weight:600">' + esc(S.valve) + '</span></div>';
+            S.valves.forEach(function (v) {
+                h += '<div class="row muted">' + (S.valves.length > 1 ? '<span style="width:110px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(v.name) + (v.stale ? ' ⚠' : '') + '</span>' : '')
+                    + '<div class="bar"><div style="width:' + v.value + '%;background:' + (v.value >= 100 ? c[6] : '#4c9eff') + '"></div></div></div>';
+            });
+            h += '</div>';
+        }
+
+        // Fenster
+        if (sh.Fenster) {
+            h += '<div class="row ' + (S.window ? 'warn' : 'muted') + '" style="font-size:13px">'
+                + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="4" y1="12" x2="20" y2="12"/></svg>'
+                + '<span>' + (S.window ? 'Fenster offen' + (S.windowSince ? ' seit ' + S.windowSince : '') : 'Fenster zu') + '</span></div>';
+        }
+        if (S.fault && sh.Stoerung) {
+            h += '<div class="warn" style="font-size:13px">Störung: ein Stellantrieb meldet sich nicht</div>';
+        }
+
+        // Tasten, Grund, darunter die Wochenpläne
+        h += '<div class="row wrap">'
+            + '<button class="pill' + (S.boost ? ' on' : '') + '" style="' + (S.boost ? 'background:' + c[6] + ';border-color:' + c[6] : '') + '" onclick="act(\'Boost\', ' + (!S.boost) + ')">'
+            + (S.boost ? 'Boost beenden' : 'Boost ' + S.boostMinutes + ' min') + '</button>'
+            + (S.canReset ? '<button class="pill" style="border-color:#4c9eff;color:#4c9eff" onclick="act(\'Reset\', true)">Zurück zu Auto</button>' : '')
+            + '</div>';
+        // Status farbig: Rahmen, Hintergrund und Modusname in der Modusfarbe, Fenster offen und Störung zusätzlich hervorgehoben
+        h += '<div class="card row" style="font-size:13px;border-left:4px solid ' + modeColor + ';background:' + modeColor + '22">'
+            + '<span class="dot" style="background:' + modeColor + '"></span><span><strong style="color:' + modeColor + '">' + esc(S.modes[S.mode]) + '</strong> ('
+            + (S.window ? '<span style="color:' + c[1] + ';font-weight:600">' + esc(S.reason) + '</span>' : esc(S.reason)) + ')'
+            + (S.fault ? ' <span style="color:' + c[6] + ';font-weight:600">⚠ Störung</span>' : '') + '</span></div>';
+
+        // Wochenpläne
+        if (sh.Plaene) {
+            var rows = ui.tab === 'normal' ? S.plans.normal : S.plans.feiertag;
+            if (ui.tab === 'feiertag' && S.likeSunday) {
+                rows = S.plans.normal.filter(function (r) { return r.day.indexOf('So') >= 0 || r.day === 'Alle Tage'; })
+                    .map(function (r) { return { day: 'Feiertag', segs: r.segs }; });
+            }
+            h += '<div class="card"><div class="row between"><h3>Wochenpläne</h3><div class="row" style="gap:4px">'
+                + '<button class="pill' + (ui.tab === 'normal' ? ' on' : '') + '" style="min-height:30px;' + (ui.tab === 'normal' ? 'background:#4c9eff;border-color:#4c9eff' : '') + '" onclick="setTab(\'normal\')">Normal</button>'
+                + '<button class="pill' + (ui.tab === 'feiertag' ? ' on' : '') + '" style="min-height:30px;' + (ui.tab === 'feiertag' ? 'background:#4c9eff;border-color:#4c9eff' : '') + '" onclick="setTab(\'feiertag\')">Feiertag</button>'
+                + '</div></div>';
+            h += '<div class="row"><span class="day"></span><div class="ticks">';
+            [0, 6, 12, 18, 24].forEach(function (t) {
+                h += '<span style="left:' + (t / 24 * 100) + '%;' + (t === 0 ? 'transform:none' : (t === 24 ? 'transform:translateX(-100%)' : '')) + '">' + t + '</span>';
+            });
+            h += '</div></div>';
+            rows.forEach(function (r) {
+                h += '<div class="row"><span class="day">' + esc(r.day) + '</span><div class="plan">';
+                r.segs.forEach(function (s) {
+                    var w = (s.t - s.f) / 864;
+                    h += '<div class="seg" title="' + hm(s.f) + '–' + hm(s.t) + ' ' + esc(S.modes[s.m]) + '" style="left:' + (s.f / 864) + '%;width:' + w + '%;background:' + c[s.m] + '">'
+                        + (w > 14 ? esc(S.modes[s.m]) : '') + '</div>';
+                });
+                h += '</div></div>';
+            });
+            if (ui.tab === 'feiertag' && sh.Temps) { // mit dem Sammelschalter "Einstellungen" ein-/ausgeblendet
+                h += '<button class="switch" onclick="act(\'FeiertagWieSonntag\', ' + (!S.likeSunday) + ')"><span>Feiertag wie Sonntag</span>'
+                    + '<span class="track' + (S.likeSunday ? ' on' : '') + '"><span class="knob"></span></span></button>';
+            }
+            h += '<div class="muted">Bearbeiten: Ereignis „Wochenplan normal“ bzw. „Wochenplan Feiertag“ unter dem Raum.'
+                + (S.nextHoliday ? ' Nächster Feiertag: ' + esc(S.nextHoliday) : '') + '</div></div>';
+        }
+
+
+        // Nächste Schaltung (nur die eine, mit Uhrzeit)
+        if (sh.Next) {
+            h += '<div class="card"><h3>Nächste Schaltung</h3><div>' + esc(S.next) + '</div></div>';
+        }
+
+        // Schaltprotokoll
+        if (sh.Protokoll) {
+            h += '<div class="card"><h3>Schaltprotokoll</h3>';
+            if (!S.log.length) { h += '<div class="muted">Noch keine Schaltungen</div>'; }
+            S.log.forEach(function (e) {
+                h += '<div class="row"><span style="width:110px;flex:none" class="muted">' + esc(e.when) + '</span>'
+                    + '<span class="dot" style="background:' + c[e.mode] + '"></span><span style="width:80px;flex:none;color:' + c[e.mode] + '">' + esc(S.modes[e.mode]) + '</span>'
+                    + '<span style="font-weight:600;width:64px;flex:none">' + esc(e.temp) + '</span>'
+                    + '<span class="muted" style="flex:1">' + esc(e.reason) + '</span></div>';
+            });
+            h += '</div>';
+        }
+
+        // Temperatur je Modus
+        if (sh.Temps) {
+            h += '<div class="card"><h3>Temperatur je Modus</h3>';
+            S.temps.forEach(function (t) {
+                h += '<div class="row"><span class="dot" style="background:' + c[t.mode] + '"></span><span style="flex:1">' + esc(S.modes[t.mode]) + '</span>'
+                    + '<button class="round" style="width:32px;height:32px" aria-label="weniger" onclick="act(\'TempStep\', \'' + t.mode + ':-0.5\')">−</button>'
+                    + '<span style="width:70px;text-align:center;font-weight:600">' + fmt(t.value) + '</span>'
+                    + '<button class="round" style="width:32px;height:32px" aria-label="mehr" onclick="act(\'TempStep\', \'' + t.mode + ':0.5\')">+</button></div>';
+            });
+            h += '</div>';
+
+        }
+
+        // Einstellungen
+        if (ui.settings) {
+            h += '<div class="card"><h3>Betriebsart</h3><div class="row wrap" style="gap:6px">';
+            var ops = [{ v: 0, n: 'Auto', col: '#4c9eff' }];
+            for (var m = 0; m <= 5; m++) { ops.push({ v: m + 1, n: S.modes[m], col: c[m] }); }
+            ops.forEach(function (o) {
+                var on = S.op === o.v;
+                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + o.col + ';border-color:' + o.col : '') + '" onclick="act(\'Betriebsart\', ' + o.v + ')">' + esc(o.n) + '</button>';
+            });
+            h += '</div></div>';
+
+            h += '<div class="card"><h3>Anzeige</h3>';
+            Object.keys(S.showLabels).forEach(function (k) {
+                if (k !== 'Temps' && !sh.Temps) { return; } // Sammelschalter blendet die anderen Schalter aus
+                h += '<button class="switch" onclick="act(\'Anzeige_' + k + '\', ' + (!sh[k]) + ')"><span>' + esc(S.showLabels[k]) + '</span>'
+                    + '<span class="track' + (sh[k] ? ' on' : '') + '"><span class="knob"></span></span></button>';
+            });
+            h += '</div>';
+        }
+
+        document.getElementById('root').innerHTML = h;
+    }
+</script>
+</body>
+</html>
