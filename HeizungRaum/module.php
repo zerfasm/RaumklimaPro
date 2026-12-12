@@ -126,6 +126,9 @@ class HeizungRaum extends IPSModule
                 $isNew = true;
             }
             $this->RegisterVariableBoolean($ident, $label . ' anzeigen', '~Switch', $pos++);
+            if ($ident === 'Anzeige_Next' && IPS_GetName($this->GetIDForIdent($ident)) === 'Nächste Schaltungen anzeigen') {
+                IPS_SetName($this->GetIDForIdent($ident), 'Nächste Schaltung anzeigen');
+            }
             $this->EnableAction($ident);
             if ($isNew) {
                 $this->SetValue($ident, $show);
@@ -262,10 +265,6 @@ class HeizungRaum extends IPSModule
                     $this->SetValue($Ident, $this->ClampTemp((float) $Value));
                 } elseif (strpos($Ident, 'Anzeige_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 8)])) {
                     $this->SetValue($Ident, (bool) $Value);
-                    if ($Ident === 'Anzeige_Temps') {
-                        // "Einstellungen anzeigen" schaltet die Wochenpläne mit um; "Wochenpläne anzeigen" kann sie danach jederzeit allein wieder einblenden
-                        $this->SetValue('Anzeige_Plaene', (bool) $Value);
-                    }
                 } else {
                     throw new Exception('Unbekannter Ident: ' . $Ident);
                 }
