@@ -39,6 +39,11 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeInteger('WindowSince', 0);
         $this->RegisterAttributeInteger('LastMotion', 0);
         $this->RegisterAttributeBoolean('Initialized', false);
+        $this->RegisterAttributeString('CentralCache', '');
+        $this->RegisterAttributeBoolean('CentralLost', false);
+        $this->RegisterAttributeBoolean('ForceWrite', true);
+        $this->RegisterAttributeInteger('StartTime', 0);
+        $this->RegisterAttributeInteger('LastSync', 0);
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -77,12 +82,26 @@ class HeizungRaum extends IPSModule
         }
         $pos = 60;
         foreach (HZHelper::SHOW_ITEMS as $key => $label) {
-            // Version 1.0 hatte hier Boolean-Schalter im Raum: entfernen
+            $ident = 'Anzeige_' . $key;
+            $show = true;
+            // Version 1.0: Boolean "Show_…" im Raum, übernehmen und entfernen
             if (@IPS_GetObjectIDByIdent('Show_' . $key, $this->InstanceID) !== false) {
+                $show = (bool) $this->GetValue('Show_' . $key);
                 $this->UnregisterVariable('Show_' . $key);
             }
-            $this->RegisterVariableInteger('Anzeige_' . $key, 'Anzeige ' . $label, 'HZ.Anzeige', $pos++);
-            $this->EnableAction('Anzeige_' . $key);
+            // Version 1.1 bis 1.3: Integer "wie Zentrale / an / aus", in an/aus umwandeln (aus bleibt aus)
+            $old = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+            $isNew = $old === false;
+            if (!$isNew && IPS_GetVariable($old)['VariableType'] !== 0) {
+                $show = (int) $this->GetValue($ident) !== 2;
+                $this->UnregisterVariable($ident);
+                $isNew = true;
+            }
+            $this->RegisterVariableBoolean($ident, $label . ' anzeigen', '~Switch', $pos++);
+            $this->EnableAction($ident);
+            if ($isNew) {
+                $this->SetValue($ident, $show);
+            }
         }
 
         if (!$this->ReadAttributeBoolean('Initialized')) {
@@ -122,6 +141,10 @@ class HeizungRaum extends IPSModule
         } else {
             $this->SetStatus(102);
         }
+
+        // Wiederanlauf: Sollwert nach jedem Start einmal fest senden, Schonfrist für Rückmeldungen
+        $this->WriteAttributeBoolean('ForceWrite', true);
+        $this->WriteAttributeInteger('StartTime', time());
 
         $this->ReadSensors();
         $window = $this->ReadWindowRaw();
@@ -202,7 +225,7 @@ class HeizungRaum extends IPSModule
                 if (in_array($Ident, HZHelper::TEMP_IDENTS, true)) {
                     $this->SetValue($Ident, $this->ClampTemp((float) $Value));
                 } elseif (strpos($Ident, 'Anzeige_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 8)])) {
-                    $this->SetValue($Ident, max(0, min(2, (int) $Value)));
+                    $this->SetValue($Ident, (bool) $Value);
                 } else {
                     throw new Exception('Unbekannter Ident: ' . $Ident);
                 }
@@ -311,6 +334,13 @@ class HeizungRaum extends IPSModule
         $this->UpdateTile();
     }
 
+    /** Sollwert neu ermitteln und fest an alle Geräte senden (z. B. wenn die Zentrale wieder da ist). */
+    public function Resync()
+    {
+        $this->WriteAttributeBoolean('ForceWrite', true);
+        $this->Update();
+    }
+
     public function WindowTimer()
     {
         $this->SetTimerInterval('WindowTimer', 0);
@@ -393,27 +423,53 @@ class HeizungRaum extends IPSModule
             'minTemp'         => 5.0,
             'defaults'        => HZHelper::DEFAULT_TEMPS,
             'nextHoliday'     => '',
-            'show'            => array_fill_keys(array_keys(HZHelper::SHOW_ITEMS), true),
         ];
         $central = $this->GetCentralID();
         if ($central > 0) {
             $json = @HZZ_GetSettings($central);
             $data = is_string($json) ? json_decode($json, true) : null;
             if (is_array($data)) {
-                return array_merge($defaults, $data);
+                if ($this->ReadAttributeString('CentralCache') !== $json) {
+                    $this->WriteAttributeString('CentralCache', $json);
+                }
+                if ($this->ReadAttributeBoolean('CentralLost')) {
+                    // Zentrale ist zurück: einmal fest senden
+                    $this->WriteAttributeBoolean('CentralLost', false);
+                    $this->WriteAttributeBoolean('ForceWrite', true);
+                    $this->LogMessage('Zentrale wieder erreichbar, Sollwert wird neu gesendet', KL_NOTIFY);
+                }
+                return $this->ApplyVacationEnd(array_merge($defaults, $data));
             }
         }
-        return $defaults;
+        // Zentrale fehlt: mit den zuletzt bekannten Werten weiterrechnen
+        $cache = json_decode($this->ReadAttributeString('CentralCache'), true);
+        if ($central > 0 && !$this->ReadAttributeBoolean('CentralLost')) {
+            $this->WriteAttributeBoolean('CentralLost', true);
+            $this->LogMessage('Zentrale nicht erreichbar, Raum rechnet mit den zuletzt bekannten Einstellungen weiter', KL_WARNING);
+        }
+        return $this->ApplyVacationEnd(is_array($cache) ? array_merge($defaults, $cache) : $defaults);
     }
 
+    /** Urlaubsende auch ohne Zentrale berücksichtigen (inklusive Vorheizen). */
+    private function ApplyVacationEnd(array $s): array
+    {
+        $until = (int) ($s['vacationUntil'] ?? 0);
+        $preheat = (int) ($s['preheatHours'] ?? 0) * 3600;
+        if ((int) $s['houseMode'] === HZHelper::HOUSE_URLAUB && $until > 0 && time() >= $until - $preheat) {
+            $s['houseMode'] = HZHelper::HOUSE_AUTO;
+        }
+        return $s;
+    }
+
+    /** Feiertage rechnet der Raum selbst, mit Bundesland und eigenen Tagen aus der (zwischengespeicherten) Zentrale. */
     private function GetHolidayName(int $ts): string
     {
-        $central = $this->GetCentralID();
-        if ($central === 0) {
+        $cache = json_decode($this->ReadAttributeString('CentralCache'), true);
+        if (!is_array($cache) || !array_key_exists('bundesland', $cache)) {
             return '';
         }
-        $name = @HZZ_GetHolidayName($central, $ts);
-        return is_string($name) ? $name : '';
+        $list = HZHelper::Holidays((int) date('Y', $ts), (string) $cache['bundesland'], (array) ($cache['extraHolidays'] ?? []));
+        return $list[date('Y-m-d', $ts)] ?? '';
     }
 
     private function GetList(string $property): array
@@ -620,6 +676,12 @@ class HeizungRaum extends IPSModule
         if ($lastTime === 0 || time() - $lastTime < 10) {
             return;
         }
+        if (time() - $this->ReadAttributeInteger('StartTime') < 300) {
+            // Schonfrist nach dem Start: Gerätewerte gelten nicht als Drehen von Hand, unser Sollwert gewinnt
+            $this->WriteAttributeBoolean('ForceWrite', true);
+            $this->Update();
+            return;
+        }
         if (abs($value - $this->ReadAttributeFloat('LastWritten')) < 0.25) {
             return;
         }
@@ -639,10 +701,22 @@ class HeizungRaum extends IPSModule
 
     private function WriteSetpoint(float $setpoint): void
     {
+        $force = $this->ReadAttributeBoolean('ForceWrite');
+        // Abgleich alle 15 Minuten: Schreibvorgänge, die das Gerät nie bestätigt hat, erneut senden
+        $sync = time() - $this->ReadAttributeInteger('LastSync') >= 15 * 60;
+        if ($sync) {
+            $this->WriteAttributeInteger('LastSync', time());
+        }
+        $lastWrite = $this->ReadAttributeInteger('LastWriteTime');
         $written = false;
         foreach ($this->GetSetpointTargets() as $id) {
-            if (abs((float) GetValue($id) - $setpoint) < 0.05) {
+            $differs = abs((float) GetValue($id) - $setpoint) >= 0.05;
+            $unconfirmed = $sync && $lastWrite > 0 && (int) IPS_GetVariable($id)['VariableUpdated'] < $lastWrite;
+            if (!$force && !$differs && !$unconfirmed) {
                 continue; // Funkbudget schonen: nur bei Änderung senden
+            }
+            if ($force || $unconfirmed) {
+                $this->SendDebug('Sync', ($force ? 'Fest senden' : 'Unbestätigt, erneut senden') . ' an ' . $id . ': ' . $setpoint, 0);
             }
             $ok = @RequestAction($id, $setpoint);
             if ($ok === false) {
@@ -656,6 +730,9 @@ class HeizungRaum extends IPSModule
             }
             $this->WriteAttributeFloat('LastWritten', $setpoint);
             $this->WriteAttributeInteger('LastWriteTime', time());
+        }
+        if ($force) {
+            $this->WriteAttributeBoolean('ForceWrite', false);
         }
     }
 
@@ -902,8 +979,16 @@ class HeizungRaum extends IPSModule
             'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
             'Next'    => ['NaechsteSchaltungen'],
             'Temps'   => array_values(HZHelper::TEMP_IDENTS),
+            'Stoerung' => ['Stoerung'],
         ];
         $show = $this->GetShowEffective();
+        // Sammelschalter "Einstellungen": blendet auch alle anderen Anzeige-Schalter aus
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            if ($key !== 'Temps') {
+                $map['Switch_' . $key] = ['Anzeige_' . $key];
+                $show['Switch_' . $key] = $show['Temps'];
+            }
+        }
         foreach ($map as $key => $idents) {
             $hidden = !$show[$key];
             foreach ($idents as $ident) {
@@ -915,20 +1000,12 @@ class HeizungRaum extends IPSModule
         }
     }
 
-    /** Wirksame Anzeige je Schalter: Raumeinstellung, sonst Vorgabe der Zentrale. */
-    private function GetShowEffective(?array $settings = null): array
+    /** Zustand der Anzeige-Schalter des Raums. Die Schalter selbst bleiben immer sichtbar. */
+    private function GetShowEffective(): array
     {
-        $central = ($settings ?? $this->GetSettings())['show'] ?? [];
         $result = [];
         foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
-            $cfg = (int) $this->GetValue('Anzeige_' . $key);
-            if ($cfg === HZHelper::SHOW_ON) {
-                $result[$key] = true;
-            } elseif ($cfg === HZHelper::SHOW_OFF) {
-                $result[$key] = false;
-            } else {
-                $result[$key] = (bool) ($central[$key] ?? true);
-            }
+            $result[$key] = (bool) $this->GetValue('Anzeige_' . $key);
         }
         return $result;
     }
@@ -938,11 +1015,7 @@ class HeizungRaum extends IPSModule
         $mode = (int) $this->GetValue('AktiverModus');
         $humidityID = $this->ReadPropertyInteger('HumidityID');
         $settings = $this->GetSettings();
-        $show = $this->GetShowEffective($settings);
-        $showCfg = [];
-        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
-            $showCfg[$key] = (int) $this->GetValue('Anzeige_' . $key);
-        }
+        $show = $this->GetShowEffective();
         $next = [];
         foreach ($this->NextSwitches(time(), 3) as $n) {
             $next[] = [
@@ -978,8 +1051,6 @@ class HeizungRaum extends IPSModule
             'boost'       => (bool) $this->GetValue('Boost'),
             'canReset'    => $op !== HZHelper::OP_AUTO || $override || $this->GetValue('Boost'),
             'show'        => $show,
-            'showCfg'     => $showCfg,
-            'showCentral' => $settings['show'],
             'showLabels'  => HZHelper::SHOW_ITEMS,
             'next'        => $next,
             'planned'     => $op === HZHelper::OP_AUTO,

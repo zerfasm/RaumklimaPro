@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.3.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.4.
 
 Autor: Zerfasm
 
@@ -53,7 +53,7 @@ Wichtig:
 | 5 | Komfort | 21 °C |
 | 6 | Boost | Sollwert 30 °C für 30 min, danach zurück |
 
-Die Temperaturen sind pro Raum einstellbar (Variablen `Temperatur …` oder direkt in der Kachel), ein- und ausblendbar über den Anzeige-Schalter „Temperaturen je Modus“.
+Die Temperaturen sind pro Raum einstellbar (Variablen `Temperatur …` oder direkt in der Kachel), ein- und ausblendbar über den Sammelschalter „Einstellungen anzeigen“.
 Neue Räume übernehmen die Standardwerte der Zentrale.
 
 ## Rangfolge
@@ -75,13 +75,27 @@ Thermostat dreht. Das eigene Echo nach einem Schreibvorgang wird dabei nicht als
 
 ## Anzeige-Schalter
 
-Welche Werte angezeigt werden, legst du **hausweit in der Zentrale** fest (Schalter `… anzeigen`
-für Ist, Soll, Ventil, Fenster, Wochenpläne, nächste Schaltungen und Temperaturen je Modus, Standard: alle an).
-Jeder Raum hat pro Schalter die Variable `Anzeige …` mit **wie Zentrale** (Standard), **an** oder **aus**.
-So reicht eine Änderung in der Zentrale für alle Räume, und einzelne Räume weichen nur bei Bedarf ab.
-In der Kachel stellst du das unter ⚙ ein. Ausgeblendete Werte werden auch im WebFront versteckt.
+Jeder Raum hat eigene Schalter an/aus, die Variablen im WebFront und in der Kachel ein- und ausblenden:
+Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltungen und Störung.
+
+Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen **und alle anderen
+Anzeige-Schalter** gemeinsam aus und ein. Nur er bleibt immer sichtbar, damit du jederzeit zurückkommst.
+Ausgeblendete Variablen laufen weiter, eine Störung wird also weiter erkannt.
+
+Die Zentrale hat keine Anzeige-Schalter.
 
 In der Kachel und im Objektbaum stehen die Wochenpläne direkt unter der Zeile **Grund**.
+
+## Wiederanlauf nach Ausfall oder Neustart
+
+Damit nach einem Neustart von Symcon oder einem Ausfall der Zentrale kein alter, zu niedriger Wert stehen bleibt:
+
+- Der Raum merkt sich keine Schaltpunkte, er berechnet den Modus immer aus Plan und Uhrzeit. Verpasste Schaltpunkte gehen nicht verloren.
+- Nach jedem Start sendet jeder Raum seinen Sollwert einmal fest an alle Geräte, ohne Vergleich.
+- 5 Minuten Schonfrist nach dem Start: Meldet ein Gerät einen anderen Wert, gilt das nicht als Drehen von Hand. Der berechnete Sollwert wird erneut gesendet.
+- Jeder Raum speichert die letzten Einstellungen der Zentrale (Hausmodus, Bundesland, eigene Feiertage, Urlaubsende). Fehlt die Zentrale, rechnet er damit weiter, Feiertage und Urlaubsende eingeschlossen.
+- Kommt die Zentrale zurück, senden alle Räume ihren Sollwert erneut fest.
+- Jede Minute wird geprüft, ob der Sollwert am Gerät stimmt. Alle 15 Minuten wird zusätzlich ein Wert neu gesendet, den das Gerät seit dem letzten Senden nie bestätigt hat.
 
 ## Wochenpläne und Feiertage
 
@@ -104,6 +118,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.4 | Anzeige-Schalter nur noch im Raum (an/aus), Sammelschalter „Einstellungen anzeigen“ blendet Modus-Temperaturen und alle Anzeige-Schalter aus. Zentrale ohne Anzeige-Variablen (werden beim Update entfernt, Raum-Einstellungen aus 1.3 übernommen: „aus“ bleibt aus). Wiederanlauf-Schutz nach Neustart und Ausfall der Zentrale. |
 | 1.3 | Autor auf Zerfasm gesetzt. |
 | 1.2 | Neuer Anzeige-Schalter „Temperaturen je Modus“ (Zentrale und Raum). Die Temperaturen stehen bei eingeschaltetem Schalter direkt in der Kachel statt nur unter ⚙. |
 | 1.1 | Anzeige-Schalter hausweit in der Zentrale, Raum wählt „wie Zentrale / an / aus“. Die alten Raum-Schalter aus 1.0 werden beim Update automatisch entfernt. Wochenpläne stehen unter „Grund“. |
@@ -114,6 +129,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 | Funktion | Zweck |
 | --- | --- |
 | `HZR_Update(int $id)` | Raum neu berechnen |
+| `HZR_Resync(int $id)` | Raum neu berechnen und Sollwert fest senden |
 | `HZR_ResetSchedules(int $id)` | Beide Wochenpläne auf Standard |
 | `HZR_SetModeTemperatures(int $id, string $json)` | Temperaturen setzen, z. B. `{"5":21.5}` |
 | `HZR_GetState(int $id)` | Kurzstatus als JSON |

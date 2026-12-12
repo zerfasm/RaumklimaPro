@@ -63,21 +63,17 @@ if (!class_exists('HZHelper')) {
             5 => 21.0,
         ];
 
-        // Anzeige-Schalter: Schlüssel => Bezeichnung
+        // Anzeige-Schalter im Raum: Schlüssel => Bezeichnung (Variable "Anzeige_<Schlüssel>")
         public const SHOW_ITEMS = [
-            'Ist'     => 'Ist-Temperatur',
-            'Soll'    => 'Solltemperatur',
-            'Ventil'  => 'Ventilposition',
-            'Fenster' => 'Fensterstatus',
-            'Plaene'  => 'Wochenpläne',
-            'Next'    => 'Nächste Schaltungen',
-            'Temps'   => 'Temperaturen je Modus',
+            'Ist'      => 'Ist-Temperatur',
+            'Soll'     => 'Solltemperatur',
+            'Ventil'   => 'Ventilposition',
+            'Fenster'  => 'Fensterstatus',
+            'Plaene'   => 'Wochenpläne',
+            'Next'     => 'Nächste Schaltungen',
+            'Stoerung' => 'Störung',
+            'Temps'    => 'Einstellungen', // Sammelschalter: Modus-Temperaturen und alle anderen Anzeige-Schalter
         ];
-
-        // Raum-Einstellung je Anzeige-Schalter (Profil HZ.Anzeige)
-        public const SHOW_CENTRAL = 0;
-        public const SHOW_ON = 1;
-        public const SHOW_OFF = 2;
 
         public const STATES = [
             ''   => 'Nur bundesweite Feiertage',
@@ -129,12 +125,9 @@ if (!class_exists('HZHelper')) {
                 IPS_SetVariableProfileValues('HZ.Ventil', 0, 100, 1);
                 IPS_SetVariableProfileText('HZ.Ventil', '', ' %');
             }
-            if (!IPS_VariableProfileExists('HZ.Anzeige')) {
-                IPS_CreateVariableProfile('HZ.Anzeige', 1);
-                IPS_SetVariableProfileIcon('HZ.Anzeige', 'Eyes');
-                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_CENTRAL, 'wie Zentrale', '', -1);
-                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_ON, 'an', '', 0x5CC98A);
-                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_OFF, 'aus', '', 0x8B9099);
+            if (IPS_VariableProfileExists('HZ.Anzeige')) {
+                // Profil aus Version 1.1 bis 1.3, wird nicht mehr gebraucht
+                @IPS_DeleteVariableProfile('HZ.Anzeige');
             }
             if (!IPS_VariableProfileExists('HZ.Hausmodus')) {
                 IPS_CreateVariableProfile('HZ.Hausmodus', 1);

@@ -103,7 +103,7 @@
                 + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="4" y1="12" x2="20" y2="12"/></svg>'
                 + '<span>' + (S.window ? 'Fenster offen' + (S.windowSince ? ' seit ' + S.windowSince : '') : 'Fenster zu') + '</span></div>';
         }
-        if (S.fault) {
+        if (S.fault && sh.Stoerung) {
             h += '<div class="warn" style="font-size:13px">Störung: ein Stellantrieb meldet sich nicht</div>';
         }
 
@@ -185,17 +185,11 @@
             });
             h += '</div></div>';
 
-            var opts = [[0, 'Zentrale'], [1, 'an'], [2, 'aus']];
-            h += '<div class="card"><h3>Anzeige in diesem Raum</h3><div class="muted">„Zentrale“ übernimmt die hausweite Vorgabe.</div>';
+            h += '<div class="card"><h3>Anzeige</h3>';
             Object.keys(S.showLabels).forEach(function (k) {
-                var cfg = S.showCfg[k];
-                h += '<div class="row between wrap" style="min-height:36px"><span>' + esc(S.showLabels[k])
-                    + (cfg === 0 ? ' <span class="muted">(' + (S.showCentral[k] ? 'an' : 'aus') + ')</span>' : '') + '</span><span class="row" style="gap:4px">';
-                opts.forEach(function (o) {
-                    var on = cfg === o[0];
-                    h += '<button class="pill' + (on ? ' on' : '') + '" style="min-height:30px;padding:0 10px;' + (on ? 'background:#4c9eff;border-color:#4c9eff' : '') + '" onclick="act(\'Anzeige_' + k + '\', ' + o[0] + ')">' + o[1] + '</button>';
-                });
-                h += '</span></div>';
+                if (k !== 'Temps' && !sh.Temps) { return; } // Sammelschalter blendet die anderen Schalter aus
+                h += '<button class="switch" onclick="act(\'Anzeige_' + k + '\', ' + (!sh[k]) + ')"><span>' + esc(S.showLabels[k]) + '</span>'
+                    + '<span class="track' + (sh[k] ? ' on' : '') + '"><span class="knob"></span></span></button>';
             });
             h += '</div>';
         }
