@@ -1,25 +1,70 @@
 {
     "elements": [
-        { "type": "SelectInstance", "name": "CentralID", "caption": "Heizung Zentrale (leer = erste gefundene)" },
+        {
+            "type": "SelectInstance",
+            "name": "CentralID",
+            "caption": "Heizung Zentrale (leer = erste gefundene)"
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Homematic (klassisch, z. B. HM-TC-IT-WM-W-EU)",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Kanal 2 des Wandthermostats wählen (Instanz mit „Soll Temperatur“). Ist-Temperatur, Luftfeuchte, Soll-Rückmeldung, Betriebsmodus, Boost und Fenster werden automatisch erkannt. Die Felder unter „Wandthermostat“ sind dann optional."
+                },
+                {
+                    "type": "SelectInstance",
+                    "name": "HMInstanceID",
+                    "caption": "Homematic-Thermostat (leer = nicht verwendet)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "HMUseWindow",
+                    "caption": "„Fenster offen“ vom Thermostat übernehmen (nicht zusätzlich dieselben Kontakte unten eintragen)"
+                }
+            ]
+        },
         {
             "type": "ExpansionPanel",
             "caption": "Wandthermostat",
-            "expanded": true,
+            "expanded": false,
             "items": [
-                { "type": "SelectVariable", "name": "TempID", "caption": "Ist-Temperatur (Pflicht)" },
-                { "type": "SelectVariable", "name": "HumidityID", "caption": "Luftfeuchte (optional)" },
+                {
+                    "type": "SelectVariable",
+                    "name": "TempID",
+                    "caption": "Ist-Temperatur (Pflicht ohne Homematic)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "HumidityID",
+                    "caption": "Luftfeuchte (optional)"
+                },
                 {
                     "type": "List",
                     "name": "SetpointTargets",
-                    "caption": "Solltemperatur schreiben an (Pflicht, z. B. Thermostat oder Heizungsgruppe; bei Variante B alle Stellantriebe)",
+                    "caption": "Solltemperatur schreiben an (Pflicht ohne Homematic, z. B. Thermostat oder Heizungsgruppe; bei Variante B alle Stellantriebe)",
                     "add": true,
                     "delete": true,
                     "rowCount": 3,
                     "columns": [
-                        { "caption": "Variable (mit Aktion)", "name": "VariableID", "width": "auto", "add": 0, "edit": { "type": "SelectVariable" } }
+                        {
+                            "caption": "Variable (mit Aktion)",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        }
                     ]
                 },
-                { "type": "SelectVariable", "name": "SetpointFeedbackID", "caption": "Rückmeldung Solltemperatur (leer = erstes Ziel). Daran wird ein Drehen am Thermostat erkannt." }
+                {
+                    "type": "SelectVariable",
+                    "name": "SetpointFeedbackID",
+                    "caption": "Rückmeldung Solltemperatur (leer = erstes Ziel). Daran wird ein Drehen am Thermostat erkannt."
+                }
             ]
         },
         {
@@ -34,11 +79,34 @@
                     "delete": true,
                     "rowCount": 4,
                     "columns": [
-                        { "caption": "Name", "name": "Name", "width": "200px", "add": "", "edit": { "type": "ValidationTextBox" } },
-                        { "caption": "Variable", "name": "VariableID", "width": "auto", "add": 0, "edit": { "type": "SelectVariable" } }
+                        {
+                            "caption": "Name",
+                            "name": "Name",
+                            "width": "200px",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        }
                     ]
                 },
-                { "type": "NumberSpinner", "name": "ValveStaleHours", "caption": "Störung melden, wenn ein Stellantrieb so lange nichts meldet (0 = aus)", "suffix": " h", "minimum": 0, "maximum": 48 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "ValveStaleHours",
+                    "caption": "Störung melden, wenn ein Stellantrieb so lange nichts meldet (0 = aus)",
+                    "suffix": " h",
+                    "minimum": 0,
+                    "maximum": 48
+                }
             ]
         },
         {
@@ -53,30 +121,99 @@
                     "delete": true,
                     "rowCount": 4,
                     "columns": [
-                        { "caption": "Variable", "name": "VariableID", "width": "auto", "add": 0, "edit": { "type": "SelectVariable" } },
-                        { "caption": "Invertiert (true = zu)", "name": "Invert", "width": "180px", "add": false, "edit": { "type": "CheckBox" } }
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        },
+                        {
+                            "caption": "Invertiert (true = zu)",
+                            "name": "Invert",
+                            "width": "180px",
+                            "add": false,
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        }
                     ]
                 },
-                { "type": "CheckBox", "name": "TiltedAsOpen", "caption": "Gekippt (Wert 1 bei Integer-Kontakten) wie offen behandeln" }
+                {
+                    "type": "CheckBox",
+                    "name": "TiltedAsOpen",
+                    "caption": "Gekippt (Wert 1 bei Integer-Kontakten) wie offen behandeln"
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Boost, Aus und Präsenz",
             "items": [
-                { "type": "NumberSpinner", "name": "BoostSetpoint", "caption": "Solltemperatur während Boost (öffnet die Ventile voll)", "digits": 1, "suffix": " °C", "minimum": 20, "maximum": 30 },
-                { "type": "SelectVariable", "name": "BoostSwitchID", "caption": "Geräteeigener Boost-Schalter (optional, Boolean)" },
-                { "type": "NumberSpinner", "name": "OffSetpoint", "caption": "Solltemperatur für Modus Aus", "digits": 1, "suffix": " °C", "minimum": 0, "maximum": 10 },
-                { "type": "SelectVariable", "name": "PresenceID", "caption": "Präsenz- oder Bewegungsmelder im Raum (optional, Boolean)" },
-                { "type": "NumberSpinner", "name": "PresenceMinutes", "caption": "Komfort auf Eco senken nach Minuten ohne Bewegung", "suffix": " min", "minimum": 5, "maximum": 240 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "BoostSetpoint",
+                    "caption": "Solltemperatur während Boost (öffnet die Ventile voll)",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 20,
+                    "maximum": 30
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "BoostSwitchID",
+                    "caption": "Geräteeigener Boost-Schalter (optional, Boolean)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "OffSetpoint",
+                    "caption": "Solltemperatur für Modus Aus",
+                    "digits": 1,
+                    "suffix": " °C",
+                    "minimum": 0,
+                    "maximum": 10
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "PresenceID",
+                    "caption": "Präsenz- oder Bewegungsmelder im Raum (optional, Boolean)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "PresenceMinutes",
+                    "caption": "Komfort auf Eco senken nach Minuten ohne Bewegung",
+                    "suffix": " min",
+                    "minimum": 5,
+                    "maximum": 240
+                }
             ]
         }
     ],
     "actions": [
-        { "type": "Button", "caption": "Jetzt aktualisieren", "onClick": "HZR_Update($id);" },
-        { "type": "Button", "caption": "Wochenpläne auf Standard zurücksetzen", "onClick": "HZR_ResetSchedules($id);", "confirm": "Beide Wochenpläne dieses Raums werden überschrieben. Fortfahren?" }
+        {
+            "type": "Button",
+            "caption": "Jetzt aktualisieren",
+            "onClick": "HZR_Update($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Wochenpläne auf Standard zurücksetzen",
+            "onClick": "HZR_ResetSchedules($id);",
+            "confirm": "Beide Wochenpläne dieses Raums werden überschrieben. Fortfahren?"
+        }
     ],
     "status": [
-        { "code": 104, "icon": "inactive", "caption": "Bitte Ist-Temperatur und mindestens ein Ziel für die Solltemperatur auswählen." }
+        {
+            "code": 104,
+            "icon": "inactive",
+            "caption": "Bitte Homematic-Thermostat wählen oder Ist-Temperatur und mindestens ein Ziel für die Solltemperatur."
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Die gewählte Homematic-Instanz hat keine Variable „Soll Temperatur“ (SET_TEMPERATURE). Bitte Kanal 2 des Wandthermostats wählen."
+        }
     ]
 }

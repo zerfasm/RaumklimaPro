@@ -17,6 +17,8 @@ class HeizungRaum extends IPSModule
         parent::Create();
 
         $this->RegisterPropertyInteger('CentralID', 0);
+        $this->RegisterPropertyInteger('HMInstanceID', 0);   // klassisches Homematic: Kanal des Wandthermostats
+        $this->RegisterPropertyBoolean('HMUseWindow', true);
         $this->RegisterPropertyInteger('TempID', 0);
         $this->RegisterPropertyInteger('HumidityID', 0);
         $this->RegisterPropertyString('SetpointTargets', '[]');
@@ -44,6 +46,9 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeBoolean('ForceWrite', true);
         $this->RegisterAttributeInteger('StartTime', 0);
         $this->RegisterAttributeInteger('LastSync', 0);
+        $this->RegisterAttributeInteger('BoostStart', 0);
+        $this->RegisterAttributeString('Log', '[]');
+        $this->RegisterAttributeBoolean('DeviceBoostSeen', false);
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -74,15 +79,21 @@ class HeizungRaum extends IPSModule
         $this->RegisterVariableFloat('Ist', 'Ist-Temperatur', '~Temperature', 20);
         $this->RegisterVariableFloat('Soll', 'Solltemperatur', 'HZ.Temperatur', 21);
         $this->EnableAction('Soll');
-        $this->RegisterVariableInteger('Ventil', 'Ventilposition', 'HZ.Ventil', 22);
+        // Ab 1.7 Text, damit mehrere Stellantriebe hintereinander erscheinen ("3 % / 20 % / 15 %")
+        $oldValve = @IPS_GetObjectIDByIdent('Ventil', $this->InstanceID);
+        if ($oldValve !== false && IPS_GetVariable($oldValve)['VariableType'] !== 3) {
+            $this->UnregisterVariable('Ventil');
+        }
+        $this->RegisterVariableString('Ventil', 'Ventilposition', '', 22);
         $this->RegisterVariableBoolean('Fenster', 'Fenster offen', '~Window', 23);
         $this->RegisterVariableBoolean('Boost', 'Boost', '~Switch', 30);
         $this->EnableAction('Boost');
         $this->RegisterVariableInteger('OverrideBis', 'Override aktiv bis', '~UnixTimestamp', 31);
         $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
         $this->EnableAction('FeiertagWieSonntag');
-        $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltungen', '~HTMLBox', 41);
+        $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 41);
         $this->RegisterVariableBoolean('Stoerung', 'Störung', '~Alert', 42);
+        $this->RegisterVariableString('Protokoll', 'Schaltprotokoll', '~HTMLBox', 43);
 
         $pos = 50;
         foreach (HZHelper::TEMP_IDENTS as $mode => $ident) {
@@ -92,7 +103,7 @@ class HeizungRaum extends IPSModule
         $pos = 60;
         foreach (HZHelper::SHOW_ITEMS as $key => $label) {
             $ident = 'Anzeige_' . $key;
-            $show = $key !== 'Override'; // Override steht im Status, daher ab Werk ausgeblendet
+            $show = !in_array($key, ['Override', 'Protokoll'], true); // Override steht im Status, Protokoll bei Bedarf: ab Werk ausgeblendet
             // Version 1.0: Boolean "Show_…" im Raum, übernehmen und entfernen
             if (@IPS_GetObjectIDByIdent('Show_' . $key, $this->InstanceID) !== false) {
                 $show = (bool) $this->GetValue('Show_' . $key);
@@ -145,7 +156,9 @@ class HeizungRaum extends IPSModule
             return;
         }
 
-        if ($this->ReadPropertyInteger('TempID') === 0 || count($this->GetSetpointTargets()) === 0) {
+        if ($this->ReadPropertyInteger('HMInstanceID') > 0 && $this->HMVar('SET_TEMPERATURE') === 0) {
+            $this->SetStatus(201); // Homematic-Instanz ohne SET_TEMPERATURE: falscher Kanal
+        } elseif ($this->GetTempID() === 0 || (count($this->GetSetpointTargets()) === 0 && $this->HMID() === 0)) {
             $this->SetStatus(104); // inaktiv: Pflichtfelder fehlen
         } else {
             $this->SetStatus(102);
@@ -186,6 +199,10 @@ class HeizungRaum extends IPSModule
             if ($this->GetValue('AktiverModus') === HZHelper::MODE_ECO) {
                 $this->Update();
             }
+            return;
+        }
+        if ($this->HMID() > 0 && in_array($SenderID, [$this->HMVar('CONTROL_MODE'), $this->HMVar('BOOST_STATE')], true)) {
+            $this->Update(); // Boost oder Betriebsmodus am Gerät geändert
             return;
         }
         // Temperatur, Luftfeuchte, Ventile: nur Anzeige aktualisieren
@@ -256,6 +273,8 @@ class HeizungRaum extends IPSModule
         $now = time();
         $s = $this->GetSettings();
 
+        $this->SyncDeviceBoost($now);
+
         // Abgelaufene Zustände aufräumen
         $boostUntil = $this->ReadAttributeInteger('BoostUntil');
         if ($boostUntil > 0 && $now >= $boostUntil) {
@@ -286,7 +305,8 @@ class HeizungRaum extends IPSModule
             $reason = $s['summer'] ? 'Sommerabschaltung' : 'Hausmodus Aus';
         } elseif ($boost) {
             $mode = HZHelper::MODE_BOOST;
-            $reason = 'bis ' . date('H:i', $this->ReadAttributeInteger('BoostUntil'));
+            $devMin = $this->DeviceBoostMinutes();
+            $reason = $devMin > 0 ? 'am Gerät, noch ' . $devMin . ' min' : 'bis ' . date('H:i', $this->ReadAttributeInteger('BoostUntil'));
         } elseif ($override) {
             $mode = $base;
             $setpoint = $this->ReadAttributeFloat('OverrideTemp');
@@ -326,21 +346,24 @@ class HeizungRaum extends IPSModule
 
         // Sicherheits-Frostgrenze
         $minTemp = (float) $s['minTemp'];
-        if ($this->ReadPropertyInteger('TempID') > 0 && $ist > 0 && $ist < $minTemp && $setpoint < $minTemp + 2) {
+        if ($this->GetTempID() > 0 && $ist > 0 && $ist < $minTemp && $setpoint < $minTemp + 2) {
             $mode = HZHelper::MODE_FROST;
             $setpoint = max((float) $this->GetValue('Temp_Frost'), $minTemp + 2);
             $reason = 'Sicherheits-Frostgrenze, innen ' . HZHelper::FormatTemp($ist);
         }
 
+        $this->LogSwitch($mode, $setpoint, $reason);
         $this->SetValueIfChanged('AktiverModus', $mode);
         $this->SetValueIfChanged('Grund', $reason);
         $this->SetValueIfChanged('Status', HZHelper::MODE_NAMES[$mode] . ' (' . $reason . ')');
         $this->SetValueIfChanged('Soll', $setpoint);
 
-        $this->WriteSetpoint($setpoint);
+        if (!($mode === HZHelper::MODE_BOOST && $this->HMID() > 0)) {
+            $this->WriteSetpoint($setpoint); // bei Homematic-Boost regelt das Gerät selbst
+        }
         $this->WriteBoostSwitch($mode === HZHelper::MODE_BOOST);
         $this->UpdateSchedulesActive($plan);
-        $this->SetValueIfChanged('NaechsteSchaltungen', $this->NextSwitchesHtml());
+        $this->SetValueIfChanged('NaechsteSchaltungen', $this->NextSwitchText());
         $this->UpdateHidden();
         $this->UpdateTile();
     }
@@ -507,27 +530,108 @@ class HeizungRaum extends IPSModule
         if ($id > 0 && IPS_VariableExists($id)) {
             return $id;
         }
+        $hm = $this->HMVar('SET_TEMPERATURE');
+        if ($hm > 0) {
+            return $hm;
+        }
         return $this->GetSetpointTargets()[0] ?? 0;
+    }
+
+    // ------------------------------------------------------------------ Klassisches Homematic
+
+    /** Gewählte Homematic-Instanz (Kanal des Wandthermostats) oder 0. */
+    private function HMID(): int
+    {
+        $id = $this->ReadPropertyInteger('HMInstanceID');
+        return ($id > 0 && IPS_InstanceExists($id)) ? $id : 0;
+    }
+
+    /** Variable eines Homematic-Datenpunkts (Ident = Datenpunktname) oder 0. */
+    private function HMVar(string $ident): int
+    {
+        $hm = $this->HMID();
+        if ($hm === 0) {
+            return 0;
+        }
+        $id = @IPS_GetObjectIDByIdent($ident, $hm);
+        return ($id !== false && IPS_VariableExists($id)) ? $id : 0;
+    }
+
+    private function GetTempID(): int
+    {
+        $id = $this->ReadPropertyInteger('TempID');
+        return ($id > 0 && IPS_VariableExists($id)) ? $id : $this->HMVar('ACTUAL_TEMPERATURE');
+    }
+
+    private function GetHumidityID(): int
+    {
+        $id = $this->ReadPropertyInteger('HumidityID');
+        return ($id > 0 && IPS_VariableExists($id)) ? $id : $this->HMVar('ACTUAL_HUMIDITY');
+    }
+
+    /** Restminuten eines Boosts am Gerät (Homematic CONTROL_MODE 3 bzw. BOOST_STATE), sonst 0. */
+    private function DeviceBoostMinutes(): int
+    {
+        if ($this->HMID() === 0) {
+            return 0;
+        }
+        $cm = $this->HMVar('CONTROL_MODE');
+        $bs = $this->HMVar('BOOST_STATE');
+        $minutes = $bs > 0 ? (int) GetValue($bs) : 0;
+        if ($minutes > 0 || ($cm > 0 && (int) GetValue($cm) === 3)) {
+            return max(1, $minutes);
+        }
+        return 0;
+    }
+
+    /** Boost am Gerät erkennen und Ende eines Geräte-Boosts übernehmen. */
+    private function SyncDeviceBoost(int $now): void
+    {
+        if ($this->HMID() === 0) {
+            return;
+        }
+        $minutes = $this->DeviceBoostMinutes();
+        if ($minutes > 0) {
+            if (!$this->GetValue('Boost')) {
+                $this->SetValue('Boost', true);
+                $this->WriteAttributeInteger('BoostStart', $now);
+            }
+            $this->WriteAttributeInteger('BoostUntil', $now + $minutes * 60);
+            $this->WriteAttributeBoolean('DeviceBoostSeen', true);
+        } elseif ($this->GetValue('Boost') && ($this->ReadAttributeBoolean('DeviceBoostSeen') || $now - $this->ReadAttributeInteger('BoostStart') > 120)) {
+            $this->StopBoost(); // Gerät hat den Boost beendet
+        }
+    }
+
+    private function GetWindowRows(): array
+    {
+        $rows = [];
+        foreach ($this->GetList('Windows') as $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id > 0 && IPS_VariableExists($id)) {
+                $rows[] = ['VariableID' => $id, 'Invert' => !empty($row['Invert'])];
+            }
+        }
+        $hm = $this->HMVar('WINDOW_OPEN_REPORTING');
+        if ($hm > 0 && $this->ReadPropertyBoolean('HMUseWindow')) {
+            $rows[] = ['VariableID' => $hm, 'Invert' => false];
+        }
+        return $rows;
     }
 
     private function GetWindowIDs(): array
     {
-        $ids = [];
-        foreach ($this->GetList('Windows') as $row) {
-            $id = (int) ($row['VariableID'] ?? 0);
-            if ($id > 0 && IPS_VariableExists($id)) {
-                $ids[] = $id;
-            }
-        }
-        return $ids;
+        return array_column($this->GetWindowRows(), 'VariableID');
     }
 
     private function GetWatchedVariables(): array
     {
         $ids = $this->GetWindowIDs();
-        foreach (['TempID', 'HumidityID', 'PresenceID'] as $prop) {
-            $ids[] = $this->ReadPropertyInteger($prop);
-        }
+        $ids[] = $this->GetTempID();
+        $ids[] = $this->GetHumidityID();
+        $ids[] = $this->ReadPropertyInteger('PresenceID');
+        $ids[] = $this->HMVar('CONTROL_MODE');
+        $ids[] = $this->HMVar('BOOST_STATE');
         $ids[] = $this->GetFeedbackID();
         foreach ($this->GetList('Valves') as $row) {
             $ids[] = (int) ($row['VariableID'] ?? 0);
@@ -541,19 +645,19 @@ class HeizungRaum extends IPSModule
 
     private function ReadSensors(): void
     {
-        $temp = $this->ReadPropertyInteger('TempID');
-        if ($temp > 0 && IPS_VariableExists($temp)) {
+        $temp = $this->GetTempID();
+        if ($temp > 0) {
             $this->SetValueIfChanged('Ist', round((float) GetValue($temp), 1));
         }
 
         $valves = $this->ReadValves();
-        $sum = 0;
         $stale = false;
+        $parts = [];
         foreach ($valves as $v) {
-            $sum += $v['value'];
+            $parts[] = $v['value'] . ' %';
             $stale = $stale || $v['stale'];
         }
-        $this->SetValueIfChanged('Ventil', count($valves) > 0 ? (int) round($sum / count($valves)) : 0);
+        $this->SetValueIfChanged('Ventil', $parts ? implode(' / ', $parts) : '–');
         $this->SetValueIfChanged('Stoerung', $stale);
     }
 
@@ -596,11 +700,8 @@ class HeizungRaum extends IPSModule
     private function ReadWindowRaw(): bool
     {
         $tilted = $this->ReadPropertyBoolean('TiltedAsOpen');
-        foreach ($this->GetList('Windows') as $row) {
-            $id = (int) ($row['VariableID'] ?? 0);
-            if ($id <= 0 || !IPS_VariableExists($id)) {
-                continue;
-            }
+        foreach ($this->GetWindowRows() as $row) {
+            $id = $row['VariableID'];
             $value = GetValue($id);
             if (is_bool($value)) {
                 $open = !empty($row['Invert']) ? !$value : $value;
@@ -647,14 +748,28 @@ class HeizungRaum extends IPSModule
         $minutes = max(1, (int) $this->GetSettings()['boostMinutes']);
         $until = time() + $minutes * 60;
         $this->WriteAttributeInteger('BoostUntil', $until);
+        $this->WriteAttributeInteger('BoostStart', time());
         $this->SetValue('Boost', true);
+        $hm = $this->HMID();
+        if ($hm > 0) {
+            // Homematic: Gerätebefehl, die Dauer bestimmt das Gerät (Rückmeldung über BOOST_STATE)
+            if (function_exists('HM_WriteValueBoolean') && @HM_WriteValueBoolean($hm, 'BOOST_MODE', true) === false) {
+                $this->LogMessage('Boost konnte nicht an das Homematic-Gerät gesendet werden', KL_WARNING);
+            }
+            return;
+        }
         $this->SetTimerInterval('BoostTimer', $minutes * 60 * 1000);
     }
 
     private function StopBoost(bool $timer = true): void
     {
+        $wasOn = (bool) $this->GetValue('Boost');
         $this->WriteAttributeInteger('BoostUntil', 0);
+        $this->WriteAttributeBoolean('DeviceBoostSeen', false);
         $this->SetValueIfChanged('Boost', false);
+        if ($wasOn && $this->HMID() > 0) {
+            $this->WriteAttributeBoolean('ForceWrite', true); // MANU_MODE beendet den Boost am Gerät
+        }
         if ($timer) {
             $this->SetTimerInterval('BoostTimer', 0);
         }
@@ -702,6 +817,13 @@ class HeizungRaum extends IPSModule
         if ($this->GetValue('Fenster') || $this->GetValue('Boost')) {
             return;
         }
+        $cm = $this->HMVar('CONTROL_MODE');
+        if ($cm > 0 && (int) GetValue($cm) !== 1) {
+            // Gerät steht nicht auf Manu (eigenes Programm, Party): kein Handeingriff, zurück auf unseren Wert
+            $this->WriteAttributeBoolean('ForceWrite', true);
+            $this->Update();
+            return;
+        }
         $this->SendDebug('Feedback', 'Manuelle Änderung erkannt: ' . $value, 0);
         $this->StartOverride($value);
         $this->WriteAttributeFloat('LastWritten', $value);
@@ -720,6 +842,23 @@ class HeizungRaum extends IPSModule
         }
         $lastWrite = $this->ReadAttributeInteger('LastWriteTime');
         $written = false;
+        $hm = $this->HMID();
+        $hmSet = $this->HMVar('SET_TEMPERATURE');
+        if ($hm > 0 && $hmSet > 0) {
+            // Klassisches Homematic: MANU_MODE setzt Temperatur und Betriebsmodus Manu in einem Befehl,
+            // damit das Gerät nicht nach seinem eigenen Wochenprogramm schaltet.
+            $cm = $this->HMVar('CONTROL_MODE');
+            $notManual = $cm > 0 && (int) GetValue($cm) !== 1;
+            $differs = abs((float) GetValue($hmSet) - $setpoint) >= 0.05;
+            $unconfirmed = $sync && $lastWrite > 0 && (int) IPS_GetVariable($hmSet)['VariableUpdated'] < $lastWrite;
+            if ($force || $differs || $notManual || $unconfirmed) {
+                $this->SendDebug('Homematic', 'MANU_MODE ' . $setpoint . ($notManual ? ' (Gerät war nicht auf Manu)' : ''), 0);
+                if (!function_exists('HM_WriteValueFloat') || @HM_WriteValueFloat($hm, 'MANU_MODE', $setpoint) === false) {
+                    $this->LogMessage('Solltemperatur konnte nicht an das Homematic-Gerät gesendet werden', KL_WARNING);
+                }
+                $written = true;
+            }
+        }
         foreach ($this->GetSetpointTargets() as $id) {
             $differs = abs((float) GetValue($id) - $setpoint) >= 0.05;
             $unconfirmed = $sync && $lastWrite > 0 && (int) IPS_GetVariable($id)['VariableUpdated'] < $lastWrite;
@@ -910,20 +1049,91 @@ class HeizungRaum extends IPSModule
         }
     }
 
-    private function NextSwitchesHtml(): string
+    /** Nur die nächste Schaltung, z. B. "22:00 → Nacht (19,0 °C)" oder "Mo 06:00 → Komfort (21,0 °C)". */
+    private function NextSwitchText(): string
+    {
+        if ((int) $this->GetValue('Betriebsart') !== HZHelper::OP_AUTO) {
+            return 'Plan pausiert (Betriebsart fest)';
+        }
+        $n = $this->NextSwitches(time(), 1);
+        if (!$n) {
+            return 'Keine in den nächsten 48 Stunden';
+        }
+        $n = $n[0];
+        return $this->FormatNextWhen($n['ts']) . ' → ' . HZHelper::MODE_NAMES[$n['mode']]
+            . ' (' . $this->ModeTempText($n['mode']) . ')' . ($n['holiday'] !== '' ? ', Feiertag' : '');
+    }
+
+    /** Heute nur Uhrzeit, an einem anderen Tag mit Wochentag. */
+    private function FormatNextWhen(int $ts): string
+    {
+        if ($ts < mktime(0, 0, 0) + 86400) {
+            return date('H:i', $ts);
+        }
+        return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('H:i', $ts);
+    }
+
+    // ------------------------------------------------------------------ Schaltprotokoll
+
+    private const LOG_MAX = 50;   // gespeicherte Einträge
+    private const LOG_SHOW = 20;  // angezeigte Einträge
+
+    /** Hält tatsächliche Wechsel fest (Modus oder Soll geändert) und das feste Senden nach Neustart. */
+    private function LogSwitch(int $mode, float $setpoint, string $reason): void
+    {
+        $log = json_decode($this->ReadAttributeString('Log'), true) ?: [];
+        $last = $log[0] ?? null;
+        $changed = $last === null || (int) $last['m'] !== $mode || abs((float) $last['s'] - $setpoint) >= 0.05;
+        $restart = $this->ReadAttributeBoolean('ForceWrite') && time() - $this->ReadAttributeInteger('StartTime') < 60;
+        if (!$changed && !$restart) {
+            return;
+        }
+        if ($restart) {
+            $reason .= ', nach Start neu gesendet';
+        }
+        if ($last !== null && !$changed && strpos((string) $last['r'], 'nach Start neu') !== false && time() - (int) $last['t'] < 60) {
+            return; // nicht doppelt protokollieren
+        }
+        array_unshift($log, ['t' => time(), 'm' => $mode, 's' => round($setpoint, 1), 'r' => $reason]);
+        $log = array_slice($log, 0, self::LOG_MAX);
+        $this->WriteAttributeString('Log', json_encode($log));
+        $this->SetValueIfChanged('Protokoll', $this->LogHtml($log));
+    }
+
+    private function LogEntries(): array
+    {
+        $out = [];
+        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, self::LOG_SHOW) as $e) {
+            $out[] = [
+                'when' => $this->FormatLogWhen((int) $e['t']),
+                'mode' => (int) $e['m'],
+                'temp' => HZHelper::FormatTemp((float) $e['s']),
+                'reason' => (string) $e['r'],
+            ];
+        }
+        return $out;
+    }
+
+    private function LogHtml(array $log): string
     {
         $rows = '';
-        foreach ($this->NextSwitches(time(), 3) as $n) {
-            $color = sprintf('#%06X', HZHelper::MODE_COLORS[$n['mode']]);
-            $rows .= '<tr><td style="padding:2px 12px 2px 0">' . $this->FormatWhen($n['ts']) . '</td>'
-                . '<td style="padding:2px 12px 2px 0"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:' . $color . '"></span> '
-                . HZHelper::MODE_NAMES[$n['mode']] . '</td>'
-                . '<td style="padding:2px 0;font-weight:600">' . $this->ModeTempText($n['mode']) . '</td></tr>';
+        foreach ($this->LogEntries() as $e) {
+            $color = sprintf('#%06X', HZHelper::MODE_COLORS[$e['mode']]);
+            $rows .= '<tr><td style="padding:2px 12px 2px 0;white-space:nowrap">' . $e['when'] . '</td>'
+                . '<td style="padding:2px 12px 2px 0;white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:' . $color . '"></span> '
+                . '<span style="color:' . $color . '">' . HZHelper::MODE_NAMES[$e['mode']] . '</span></td>'
+                . '<td style="padding:2px 12px 2px 0;font-weight:600;white-space:nowrap">' . $e['temp'] . '</td>'
+                . '<td style="padding:2px 0;opacity:.7">' . htmlspecialchars($e['reason']) . '</td></tr>';
         }
-        if ($rows === '') {
-            return '<div>Keine Schaltungen in den nächsten 48 Stunden</div>';
+        return $rows === '' ? '<div>Noch keine Schaltungen</div>' : '<table style="border-collapse:collapse">' . $rows . '</table>';
+    }
+
+    private function FormatLogWhen(int $ts): string
+    {
+        if ($ts >= mktime(0, 0, 0)) {
+            return 'heute ' . date('H:i', $ts);
         }
-        return '<table style="border-collapse:collapse">' . $rows . '</table>';
+        return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('d.m. H:i', $ts);
     }
 
     private function PlanRows(string $ident): array
@@ -989,7 +1199,8 @@ class HeizungRaum extends IPSModule
             'Fenster' => ['Fenster'],
             'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
             'Next'    => ['NaechsteSchaltungen'],
-            'Temps'   => array_values(HZHelper::TEMP_IDENTS),
+            'Protokoll' => ['Protokoll'],
+            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag']),
             'Stoerung' => ['Stoerung'],
             'Override' => ['OverrideBis'],
         ];
@@ -1025,17 +1236,10 @@ class HeizungRaum extends IPSModule
     private function BuildTileState(): array
     {
         $mode = (int) $this->GetValue('AktiverModus');
-        $humidityID = $this->ReadPropertyInteger('HumidityID');
+        $humidityID = $this->GetHumidityID();
         $settings = $this->GetSettings();
         $show = $this->GetShowEffective();
-        $next = [];
-        foreach ($this->NextSwitches(time(), 3) as $n) {
-            $next[] = [
-                'when' => $this->FormatWhen($n['ts']) . ($n['holiday'] !== '' ? ' (Feiertag)' : ''),
-                'mode' => $n['mode'],
-                'temp' => $this->ModeTempText($n['mode']),
-            ];
-        }
+        $next = $this->NextSwitchText();
         $temps = [];
         foreach (HZHelper::TEMP_IDENTS as $m => $ident) {
             $temps[] = ['mode' => $m, 'value' => (float) $this->GetValue($ident)];
@@ -1055,7 +1259,7 @@ class HeizungRaum extends IPSModule
             'humidity'    => ($humidityID > 0 && IPS_VariableExists($humidityID)) ? (float) GetValue($humidityID) : null,
             'soll'        => (float) $this->GetValue('Soll'),
             'valves'      => $this->ReadValves(),
-            'valve'       => (int) $this->GetValue('Ventil'),
+            'valve'       => (string) $this->GetValue('Ventil'),
             'window'      => (bool) $this->GetValue('Fenster'),
             'windowSince' => $windowSince > 0 ? date('H:i', $windowSince) : '',
             'reason'      => (string) $this->GetValue('Grund'),
@@ -1073,6 +1277,7 @@ class HeizungRaum extends IPSModule
             'boostMinutes' => (int) $settings['boostMinutes'],
             'nextHoliday' => (string) $settings['nextHoliday'],
             'fault'       => (bool) $this->GetValue('Stoerung'),
+            'log'         => $this->LogEntries(),
         ];
     }
 

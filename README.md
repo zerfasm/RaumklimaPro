@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.6.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.7.
 
 Autor: Zerfasm
 
@@ -24,6 +24,20 @@ Autor: Zerfasm
 4. In der Kachel-Visualisierung die Raum-Instanz als Kachel hinzufügen.
 
 ## Raum konfigurieren
+
+### Klassisches Homematic (z. B. Wandthermostat HM-TC-IT-WM-W-EU)
+
+1. Im Raum unter **Homematic (klassisch)** die Instanz des Thermostats wählen, und zwar den **Kanal mit „Soll Temperatur“** (beim Wandthermostat Kanal 2).
+2. Fertig für Ist, Luftfeuchte, Soll, Betriebsmodus, Boost und „Fenster offen“: Diese Variablen werden automatisch erkannt. Die Felder unter „Wandthermostat“ bleiben leer.
+3. Symcon sendet die Solltemperatur als **MANU_MODE**. Das Gerät steht damit auf „Manu“ und folgt nicht seinem eigenen Wochenprogramm. Springt es trotzdem auf Auto oder Party, setzt Symcon es sofort zurück auf Manu mit dem richtigen Sollwert.
+4. **Boost** in der Kachel sendet BOOST_MODE an das Gerät. Die Dauer stellst du am Gerät ein (Werkseinstellung 5 min). Der Status zeigt die Restzeit aus „Boost Status“, z. B. „Boost (am Gerät, noch 4 min)“. Ein Boost per Taste am Gerät wird ebenso erkannt. Danach sendet Symcon wieder den Plan-Sollwert.
+5. Ventile: Die „Ventilöffnung“ (VALVE_STATE) jedes Heizkörperthermostats HM-CC-RT-DN unter **Stellantriebe** eintragen.
+6. Fenster: Entweder „Fenster offen vom Thermostat übernehmen“ (Haken, ab Werk an) **oder** die Kontakte unter **Fensterkontakte** eintragen, nicht beides für dieselben Kontakte.
+
+Hat die gewählte Instanz keine „Soll Temperatur“, zeigt die Instanz einen Fehler (Code 201).
+
+### Andere Systeme
+
 
 | Feld | Pflicht | Beispiel Homematic IP | Beispiel KNX |
 | --- | --- | --- | --- |
@@ -76,10 +90,16 @@ Thermostat dreht. Das eigene Echo nach einem Schreibvorgang wird dabei nicht als
 ## Anzeige-Schalter
 
 Jeder Raum hat eigene Schalter an/aus, die Variablen im WebFront und in der Kachel ein- und ausblenden:
-Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltungen, Störung und „Override aktiv bis“.
-„Override aktiv bis“ ist ab Werk ausgeblendet, weil die Handverstellung schon im Status steht. Die Variable arbeitet trotzdem weiter.
+Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltung, Störung, „Override aktiv bis“ und Schaltprotokoll.
+„Override aktiv bis“ und das Schaltprotokoll sind ab Werk ausgeblendet. Beide arbeiten trotzdem weiter.
 
-Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen **und alle anderen
+**Ventilposition** zeigt bei mehreren Stellantrieben alle Werte hintereinander in der eingestellten Reihenfolge, z. B. „3 % / 20 % / 15 %“.
+
+**Nächste Schaltung** zeigt nur die eine nächste Umschaltung mit Uhrzeit, z. B. „22:00 → Nacht (19,0 °C)“, an einem anderen Tag mit Wochentag („Mo 06:00 → Komfort (21,0 °C)“).
+
+**Schaltprotokoll** hält jede tatsächlich ausgeführte Umschaltung fest: Zeit, Modus, Soll und Grund (Plan, Fenster, Handverstellung, Boost, Neustart …). Gespeichert werden die letzten 50, angezeigt die letzten 20.
+
+Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen, den Schalter **Feiertag wie Sonntag** **und alle anderen
 Anzeige-Schalter** gemeinsam aus und ein. Nur er bleibt immer sichtbar, damit du jederzeit zurückkommst.
 Ausgeblendete Variablen laufen weiter, eine Störung wird also weiter erkannt.
 
@@ -121,6 +141,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.7 | Klassisches Homematic direkt: Thermostat-Instanz wählen, Variablen automatisch, Soll per MANU_MODE, Boost per BOOST_MODE mit Restzeit, Fenster vom Thermostat. „Nächste Schaltung“ zeigt nur noch die nächste, mit Uhrzeit. Neues Schaltprotokoll (ab Werk aus). Status in der Kachel farbig je Modus, Fenster offen und Störung hervorgehoben. Ventilposition als „3 % / 20 % / 15 %“ (die Variable ist jetzt Text; eine bisherige Archivierung der Zahl beginnt neu). „Feiertag wie Sonntag“ hängt am Sammelschalter „Einstellungen“. |
 | 1.6 | Neuer Anzeige-Schalter „Override aktiv bis“, ab Werk aus. Wird vom Sammelschalter „Einstellungen anzeigen“ mit ausgeblendet. |
 | 1.5 | Neue Zeile „Status“ (Modus und Grund zusammen). „Aktiver Modus“ und „Grund“ bleiben für Skripte erhalten, sind aber ausgeblendet. |
 | 1.4 | Anzeige-Schalter nur noch im Raum (an/aus), Sammelschalter „Einstellungen anzeigen“ blendet Modus-Temperaturen und alle Anzeige-Schalter aus. Zentrale ohne Anzeige-Variablen (werden beim Update entfernt, Raum-Einstellungen aus 1.3 übernommen: „aus“ bleibt aus). Wiederanlauf-Schutz nach Neustart und Ausfall der Zentrale. |
