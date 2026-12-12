@@ -115,7 +115,7 @@
             + (S.fault ? ' <span style="color:' + c[6] + ';font-weight:600">⚠ Störung</span>' : '') + '</span></div>';
 
         // Wochenpläne
-        if (sh.Plaene) {
+        if (sh.Plaene && sh.Temps) {
             var rows = ui.tab === 'normal' ? S.plans.normal : S.plans.feiertag;
             if (ui.tab === 'feiertag' && S.likeSunday) {
                 rows = S.plans.normal.filter(function (r) { return r.day.indexOf('So') >= 0 || r.day === 'Alle Tage'; })

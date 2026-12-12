@@ -95,6 +95,10 @@ class HeizungRaum extends IPSModule
         $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
         $this->EnableAction('FeiertagWieSonntag');
         $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 41);
+        $nextID = $this->GetIDForIdent('NaechsteSchaltungen');
+        if (IPS_GetName($nextID) === 'Nächste Schaltungen') {
+            IPS_SetName($nextID, 'Nächste Schaltung'); // Name aus 1.6 und älter angleichen
+        }
         $this->RegisterVariableBoolean('Stoerung', 'Störung', '~Alert', 42);
         $this->RegisterVariableString('Funkpause', 'Funkpause', '', 44);
         $this->RegisterVariableString('Protokoll', 'Schaltprotokoll', '~HTMLBox', 43);
@@ -1374,11 +1378,14 @@ class HeizungRaum extends IPSModule
             'Next'    => ['NaechsteSchaltungen'],
             'Protokoll' => ['Protokoll'],
             'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag']),
-            'Stoerung' => ['Stoerung', 'Funkpause'],
+            'Stoerung' => ['Stoerung'],
+            'Funkpause' => ['Funkpause'],
             'Override' => ['OverrideBis'],
         ];
         $show = $this->GetShowEffective();
         $show['Feuchte'] = $show['Feuchte'] && $this->GetHumidityID() > 0; // ohne Quelle nichts anzeigen
+        $show['Plaene'] = $show['Plaene'] && $show['Temps']; // Wochenpläne nur mit "Einstellungen anzeigen"
+        $show['Funkpause'] = $show['Stoerung'] && (string) $this->GetValue('Funkpause') !== ''; // nur bei aktiver Pause
         // Sammelschalter "Einstellungen": blendet auch alle anderen Anzeige-Schalter aus
         foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
             if ($key !== 'Temps') {

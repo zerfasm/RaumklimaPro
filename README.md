@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.6.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.8.7.
 
 Autor: Zerfasm
 
@@ -100,7 +100,7 @@ Ist-Temperatur, Luftfeuchte, Solltemperatur, Ventilposition, Fensterstatus, Woch
 
 **Schaltprotokoll** hält jede tatsächlich ausgeführte Umschaltung fest: Zeit, Modus, Soll und Grund (Plan, Fenster, Handverstellung, Boost, Neustart …). Gespeichert werden die letzten 50, angezeigt die letzten 20.
 
-Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen, den Schalter **Feiertag wie Sonntag** **und alle anderen
+Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen, die beiden Wochenpläne, den Schalter **Feiertag wie Sonntag** **und alle anderen
 Anzeige-Schalter** gemeinsam aus und ein. Nur er bleibt immer sichtbar, damit du jederzeit zurückkommst.
 Ausgeblendete Variablen laufen weiter, eine Störung wird also weiter erkannt.
 
@@ -146,6 +146,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.8.7 | Wochenpläne werden zusätzlich von „Einstellungen anzeigen“ ausgeblendet, im Alltag bleibt „Nächste Schaltung“. Alte Variable „Nächste Schaltungen“ wird umbenannt. „Funkpause“ nur sichtbar, solange eine Pause läuft. |
 | 1.8.6 | Schutz des Funkbudgets (Duty Cycle): neuer Sollwert wird sofort gesendet, Wiederholungen ohne neuen Wert höchstens alle 5 Minuten, je Raum höchstens 12 Wiederholungen bzw. 30 Sendungen pro Stunde, Räume senden nach Neustart nacheinander, optional Pause ab einstellbarem Duty Cycle der CCU (Zentrale → Funk). Variable „Funkpause“ zeigt den Grund. |
 | 1.8.5 | Das Formular des Raums nennt oben im Klartext, welche eingetragene Variable (Feld, Gerät, Name, ID) ausgetragen werden muss. Statuscode 202 fällt auf „inaktiv“ zurück, falls Symcon das Modul noch nicht neu geladen hat. |
 | 1.8.4 | Variablen eines klassischen Homematic-Thermostats (Kanal mit Betriebsmodus) werden als Schreibziel generell abgelehnt (Status 202). Solche Thermostate, auch ein Heizkörperthermostat ohne Wandthermostat, unter „Homematic (klassisch)“ wählen. |
