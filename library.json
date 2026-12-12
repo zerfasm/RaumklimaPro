@@ -1,0 +1,12 @@
+{
+    "id": "{FB726F56-9552-410D-BE83-0BA41E19EFB4}",
+    "author": "Zerfasm",
+    "name": "Heizungssteuerung",
+    "url": "",
+    "compatibility": {
+        "version": "7.1"
+    },
+    "version": "1.3",
+    "build": 4,
+    "date": 1765555200
+}

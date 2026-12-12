@@ -1,0 +1,11 @@
+{
+    "id": "{6BBDBD04-0099-4FFB-BFC8-80DFAC38E260}",
+    "name": "HeizungZentrale",
+    "type": 3,
+    "vendor": "",
+    "aliases": ["Heizung Zentrale"],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "HZZ"
+}

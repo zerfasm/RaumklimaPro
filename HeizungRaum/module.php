@@ -1,0 +1,1036 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/HeizungHelper.php';
+
+class HeizungRaum extends IPSModule
+{
+    private const CENTRAL_GUID = '{6BBDBD04-0099-4FFB-BFC8-80DFAC38E260}';
+
+    private const DAY_SHORT = [1 => 'Mo', 2 => 'Di', 3 => 'Mi', 4 => 'Do', 5 => 'Fr', 6 => 'Sa', 7 => 'So'];
+
+    // ------------------------------------------------------------------ Lebenszyklus
+
+    public function Create()
+    {
+        parent::Create();
+
+        $this->RegisterPropertyInteger('CentralID', 0);
+        $this->RegisterPropertyInteger('TempID', 0);
+        $this->RegisterPropertyInteger('HumidityID', 0);
+        $this->RegisterPropertyString('SetpointTargets', '[]');
+        $this->RegisterPropertyInteger('SetpointFeedbackID', 0);
+        $this->RegisterPropertyString('Valves', '[]');
+        $this->RegisterPropertyString('Windows', '[]');
+        $this->RegisterPropertyBoolean('TiltedAsOpen', true);
+        $this->RegisterPropertyInteger('PresenceID', 0);
+        $this->RegisterPropertyInteger('PresenceMinutes', 30);
+        $this->RegisterPropertyFloat('BoostSetpoint', 30.0);
+        $this->RegisterPropertyInteger('BoostSwitchID', 0);
+        $this->RegisterPropertyFloat('OffSetpoint', 5.0);
+        $this->RegisterPropertyInteger('ValveStaleHours', 0);
+
+        $this->RegisterAttributeFloat('LastWritten', -1.0);
+        $this->RegisterAttributeFloat('PrevWritten', -1.0);
+        $this->RegisterAttributeInteger('LastWriteTime', 0);
+        $this->RegisterAttributeInteger('BoostUntil', 0);
+        $this->RegisterAttributeFloat('OverrideTemp', 0.0);
+        $this->RegisterAttributeInteger('WindowSince', 0);
+        $this->RegisterAttributeInteger('LastMotion', 0);
+        $this->RegisterAttributeBoolean('Initialized', false);
+
+        $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('BoostTimer', 0, 'HZR_EndBoost($_IPS[\'TARGET\']);');
+
+        $this->SetVisualizationType(1);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        HZHelper::RegisterProfiles();
+
+        $this->RegisterVariableInteger('Betriebsart', 'Betriebsart', 'HZ.Betriebsart', 10);
+        $this->EnableAction('Betriebsart');
+        $this->RegisterVariableInteger('AktiverModus', 'Aktiver Modus', 'HZ.Heizmodus', 11);
+        $this->RegisterVariableString('Grund', 'Grund', '', 12);
+        $this->RegisterVariableFloat('Ist', 'Ist-Temperatur', '~Temperature', 20);
+        $this->RegisterVariableFloat('Soll', 'Solltemperatur', 'HZ.Temperatur', 21);
+        $this->EnableAction('Soll');
+        $this->RegisterVariableInteger('Ventil', 'Ventilposition', 'HZ.Ventil', 22);
+        $this->RegisterVariableBoolean('Fenster', 'Fenster offen', '~Window', 23);
+        $this->RegisterVariableBoolean('Boost', 'Boost', '~Switch', 30);
+        $this->EnableAction('Boost');
+        $this->RegisterVariableInteger('OverrideBis', 'Override aktiv bis', '~UnixTimestamp', 31);
+        $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
+        $this->EnableAction('FeiertagWieSonntag');
+        $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltungen', '~HTMLBox', 41);
+        $this->RegisterVariableBoolean('Stoerung', 'Störung', '~Alert', 42);
+
+        $pos = 50;
+        foreach (HZHelper::TEMP_IDENTS as $mode => $ident) {
+            $this->RegisterVariableFloat($ident, 'Temperatur ' . HZHelper::MODE_NAMES[$mode], 'HZ.Temperatur', $pos++);
+            $this->EnableAction($ident);
+        }
+        $pos = 60;
+        foreach (HZHelper::SHOW_ITEMS as $key => $label) {
+            // Version 1.0 hatte hier Boolean-Schalter im Raum: entfernen
+            if (@IPS_GetObjectIDByIdent('Show_' . $key, $this->InstanceID) !== false) {
+                $this->UnregisterVariable('Show_' . $key);
+            }
+            $this->RegisterVariableInteger('Anzeige_' . $key, 'Anzeige ' . $label, 'HZ.Anzeige', $pos++);
+            $this->EnableAction('Anzeige_' . $key);
+        }
+
+        if (!$this->ReadAttributeBoolean('Initialized')) {
+            $defaults = $this->GetSettings()['defaults'];
+            foreach (HZHelper::TEMP_IDENTS as $mode => $ident) {
+                $this->SetValue($ident, (float) ($defaults[$mode] ?? HZHelper::DEFAULT_TEMPS[$mode]));
+            }
+            $this->WriteAttributeBoolean('Initialized', true);
+        }
+
+        $this->EnsureSchedules(false);
+
+        // Nachrichten und Referenzen neu aufbauen
+        foreach ($this->GetMessageList() as $senderID => $messages) {
+            foreach ($messages as $message) {
+                $this->UnregisterMessage($senderID, $message);
+            }
+        }
+        foreach ($this->GetReferenceList() as $ref) {
+            $this->UnregisterReference($ref);
+        }
+        $this->RegisterMessage(0, IPS_KERNELMESSAGE);
+        foreach ($this->GetWatchedVariables() as $id) {
+            $this->RegisterMessage($id, VM_UPDATE);
+            $this->RegisterReference($id);
+        }
+        foreach ($this->GetSetpointTargets() as $id) {
+            $this->RegisterReference($id);
+        }
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        if ($this->ReadPropertyInteger('TempID') === 0 || count($this->GetSetpointTargets()) === 0) {
+            $this->SetStatus(104); // inaktiv: Pflichtfelder fehlen
+        } else {
+            $this->SetStatus(102);
+        }
+
+        $this->ReadSensors();
+        $window = $this->ReadWindowRaw();
+        if ($window !== (bool) $this->GetValue('Fenster')) {
+            $this->ApplyWindow($window);
+        }
+        $this->SetTimerInterval('Tick', 60 * 1000);
+        $this->Update();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELMESSAGE && $Data[0] === KR_READY) {
+            $this->ApplyChanges();
+            return;
+        }
+        if ($Message !== VM_UPDATE) {
+            return;
+        }
+
+        if (in_array($SenderID, $this->GetWindowIDs(), true)) {
+            $this->OnWindowChange();
+            return;
+        }
+        if ($SenderID === $this->GetFeedbackID() && $Data[1]) {
+            $this->OnSetpointFeedback((float) $Data[0]);
+        }
+        if ($SenderID === $this->ReadPropertyInteger('PresenceID') && $Data[0]) {
+            $this->WriteAttributeInteger('LastMotion', time());
+            if ($this->GetValue('AktiverModus') === HZHelper::MODE_ECO) {
+                $this->Update();
+            }
+            return;
+        }
+        // Temperatur, Luftfeuchte, Ventile: nur Anzeige aktualisieren
+        $this->ReadSensors();
+        $this->UpdateTile();
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Betriebsart':
+                $this->SetValue('Betriebsart', (int) $Value);
+                $this->ClearOverride();
+                $this->StopBoost();
+                break;
+            case 'Boost':
+                if ($Value) {
+                    $this->StartBoost();
+                } else {
+                    $this->StopBoost();
+                }
+                break;
+            case 'Soll':
+                $this->StartOverride((float) $Value);
+                break;
+            case 'SollStep':
+                $this->StartOverride((float) $this->GetValue('Soll') + (float) $Value);
+                break;
+            case 'Reset':
+                $this->SetValue('Betriebsart', HZHelper::OP_AUTO);
+                $this->ClearOverride();
+                $this->StopBoost();
+                break;
+            case 'FeiertagWieSonntag':
+                $this->SetValue($Ident, (bool) $Value);
+                break;
+            case 'TempStep':
+                // Wert aus der Kachel: "Modus:Delta", z. B. "5:0.5"
+                [$mode, $delta] = array_map('floatval', explode(':', (string) $Value) + [0, 0]);
+                $ident = HZHelper::TEMP_IDENTS[(int) $mode] ?? null;
+                if ($ident !== null) {
+                    $this->SetValue($ident, $this->ClampTemp((float) $this->GetValue($ident) + $delta));
+                }
+                break;
+            default:
+                if (in_array($Ident, HZHelper::TEMP_IDENTS, true)) {
+                    $this->SetValue($Ident, $this->ClampTemp((float) $Value));
+                } elseif (strpos($Ident, 'Anzeige_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 8)])) {
+                    $this->SetValue($Ident, max(0, min(2, (int) $Value)));
+                } else {
+                    throw new Exception('Unbekannter Ident: ' . $Ident);
+                }
+        }
+        $this->Update();
+    }
+
+    // ------------------------------------------------------------------ Öffentliche Funktionen
+
+    /**
+     * Ermittelt den aktiven Modus nach der Rangfolge und schreibt die Solltemperatur.
+     * Wird jede Minute, bei Schaltpunkten und bei jedem Ereignis aufgerufen.
+     */
+    public function Update()
+    {
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+        $now = time();
+        $s = $this->GetSettings();
+
+        // Abgelaufene Zustände aufräumen
+        $boostUntil = $this->ReadAttributeInteger('BoostUntil');
+        if ($boostUntil > 0 && $now >= $boostUntil) {
+            $this->StopBoost(false);
+        }
+        $overrideUntil = (int) $this->GetValue('OverrideBis');
+        if ($overrideUntil > 0 && $now >= $overrideUntil) {
+            $this->ClearOverride();
+        }
+
+        $this->ReadSensors();
+        $ist = (float) $this->GetValue('Ist');
+        $op = (int) $this->GetValue('Betriebsart');
+        $plan = $this->ModeAt($now);
+        $base = $op === HZHelper::OP_AUTO ? $plan['mode'] : $op - 1;
+        $house = (int) $s['houseMode'];
+        $override = (int) $this->GetValue('OverrideBis') > $now;
+        $boost = (bool) $this->GetValue('Boost');
+        $setpoint = null;
+
+        // Rangfolge: die erste zutreffende Regel gewinnt
+        if ($this->GetValue('Fenster')) {
+            $mode = HZHelper::MODE_FROST;
+            $since = $this->ReadAttributeInteger('WindowSince');
+            $reason = 'Fenster offen' . ($since > 0 ? ' seit ' . date('H:i', $since) : '');
+        } elseif ($house === HZHelper::HOUSE_AUS) {
+            $mode = HZHelper::MODE_AUS;
+            $reason = $s['summer'] ? 'Sommerabschaltung' : 'Hausmodus Aus';
+        } elseif ($boost) {
+            $mode = HZHelper::MODE_BOOST;
+            $reason = 'Boost bis ' . date('H:i', $this->ReadAttributeInteger('BoostUntil'));
+        } elseif ($override) {
+            $mode = $base;
+            $setpoint = $this->ReadAttributeFloat('OverrideTemp');
+            $reason = 'Manuell ' . HZHelper::FormatTemp($setpoint) . ' bis ' . $this->FormatWhen((int) $this->GetValue('OverrideBis'));
+        } elseif ($house === HZHelper::HOUSE_URLAUB) {
+            $mode = HZHelper::MODE_FROST;
+            $reason = 'Urlaub';
+        } elseif ($house === HZHelper::HOUSE_ABWESEND) {
+            $mode = HZHelper::MODE_ABWESEND;
+            $reason = $s['presenceAway'] ? 'Niemand zu Hause' : 'Hausmodus Abwesend';
+        } elseif ($op !== HZHelper::OP_AUTO) {
+            $mode = $base;
+            $reason = 'Fest gewählt: ' . HZHelper::MODE_NAMES[$mode];
+        } else {
+            $mode = $plan['mode'];
+            $reason = $plan['holiday'] !== '' ? 'Feiertagsplan (' . $plan['holiday'] . ')' : 'Wochenplan normal';
+            $presenceID = $this->ReadPropertyInteger('PresenceID');
+            if ($mode === HZHelper::MODE_KOMFORT && $presenceID > 0 && IPS_VariableExists($presenceID)) {
+                $last = max($this->ReadAttributeInteger('LastMotion'), (int) IPS_GetVariable($presenceID)['VariableChanged']);
+                if (!GetValue($presenceID) && $now - $last > $this->ReadPropertyInteger('PresenceMinutes') * 60) {
+                    $mode = HZHelper::MODE_ECO;
+                    $reason = 'Keine Bewegung seit ' . date('H:i', $last);
+                }
+            }
+        }
+
+        if ($setpoint === null) {
+            if ($mode === HZHelper::MODE_AUS) {
+                $setpoint = $this->ReadPropertyFloat('OffSetpoint');
+            } elseif ($mode === HZHelper::MODE_BOOST) {
+                $setpoint = $this->ReadPropertyFloat('BoostSetpoint');
+            } else {
+                $setpoint = (float) $this->GetValue(HZHelper::TEMP_IDENTS[$mode]);
+            }
+        }
+
+        // Sicherheits-Frostgrenze
+        $minTemp = (float) $s['minTemp'];
+        if ($this->ReadPropertyInteger('TempID') > 0 && $ist > 0 && $ist < $minTemp && $setpoint < $minTemp + 2) {
+            $mode = HZHelper::MODE_FROST;
+            $setpoint = max((float) $this->GetValue('Temp_Frost'), $minTemp + 2);
+            $reason = 'Sicherheits-Frostgrenze (' . HZHelper::FormatTemp($ist) . ')';
+        }
+
+        $this->SetValueIfChanged('AktiverModus', $mode);
+        $this->SetValueIfChanged('Grund', $reason);
+        $this->SetValueIfChanged('Soll', $setpoint);
+
+        $this->WriteSetpoint($setpoint);
+        $this->WriteBoostSwitch($mode === HZHelper::MODE_BOOST);
+        $this->UpdateSchedulesActive($plan);
+        $this->SetValueIfChanged('NaechsteSchaltungen', $this->NextSwitchesHtml());
+        $this->UpdateHidden();
+        $this->UpdateTile();
+    }
+
+    public function WindowTimer()
+    {
+        $this->SetTimerInterval('WindowTimer', 0);
+        $raw = $this->ReadWindowRaw();
+        if ($raw !== (bool) $this->GetValue('Fenster')) {
+            $this->ApplyWindow($raw);
+        }
+    }
+
+    public function EndBoost()
+    {
+        $this->StopBoost();
+        $this->Update();
+    }
+
+    /** Setzt die Temperaturen je Modus, JSON {"1":7.0,"2":16.0,...}. */
+    public function SetModeTemperatures(string $Json)
+    {
+        $temps = json_decode($Json, true);
+        if (!is_array($temps)) {
+            return;
+        }
+        foreach (HZHelper::TEMP_IDENTS as $mode => $ident) {
+            if (isset($temps[$mode])) {
+                $this->SetValue($ident, $this->ClampTemp((float) $temps[$mode]));
+            }
+        }
+        $this->Update();
+    }
+
+    /** Kurzer Status für die Zentrale. */
+    public function GetState(): string
+    {
+        return json_encode([
+            'mode'     => (int) $this->GetValue('AktiverModus'),
+            'window'   => (bool) $this->GetValue('Fenster'),
+            'override' => (int) $this->GetValue('OverrideBis') > time(),
+            'boost'    => (bool) $this->GetValue('Boost'),
+        ]);
+    }
+
+    /** Löscht beide Wochenpläne und legt sie mit Standardwerten neu an. */
+    public function ResetSchedules()
+    {
+        $this->EnsureSchedules(true);
+        $this->Update();
+        echo 'Wochenpläne wurden auf Standard zurückgesetzt.';
+    }
+
+    public function GetVisualizationTile()
+    {
+        $html = file_get_contents(__DIR__ . '/module.html');
+        $state = json_encode($this->BuildTileState());
+        return $html . '<script>handleMessage(' . json_encode($state) . ');</script>';
+    }
+
+    // ------------------------------------------------------------------ Einstellungen
+
+    private function GetCentralID(): int
+    {
+        $id = $this->ReadPropertyInteger('CentralID');
+        if ($id > 0 && IPS_InstanceExists($id)) {
+            return $id;
+        }
+        $list = IPS_GetInstanceListByModuleID(self::CENTRAL_GUID);
+        return $list[0] ?? 0;
+    }
+
+    private function GetSettings(): array
+    {
+        $defaults = [
+            'houseMode'       => HZHelper::HOUSE_AUTO,
+            'summer'          => false,
+            'presenceAway'    => false,
+            'boostMinutes'    => 30,
+            'overrideMode'    => 0,
+            'overrideMinutes' => 120,
+            'windowOpen'      => 60,
+            'windowClose'     => 30,
+            'minTemp'         => 5.0,
+            'defaults'        => HZHelper::DEFAULT_TEMPS,
+            'nextHoliday'     => '',
+            'show'            => array_fill_keys(array_keys(HZHelper::SHOW_ITEMS), true),
+        ];
+        $central = $this->GetCentralID();
+        if ($central > 0) {
+            $json = @HZZ_GetSettings($central);
+            $data = is_string($json) ? json_decode($json, true) : null;
+            if (is_array($data)) {
+                return array_merge($defaults, $data);
+            }
+        }
+        return $defaults;
+    }
+
+    private function GetHolidayName(int $ts): string
+    {
+        $central = $this->GetCentralID();
+        if ($central === 0) {
+            return '';
+        }
+        $name = @HZZ_GetHolidayName($central, $ts);
+        return is_string($name) ? $name : '';
+    }
+
+    private function GetList(string $property): array
+    {
+        $list = json_decode($this->ReadPropertyString($property), true);
+        return is_array($list) ? $list : [];
+    }
+
+    private function GetSetpointTargets(): array
+    {
+        $ids = [];
+        foreach ($this->GetList('SetpointTargets') as $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id > 0 && IPS_VariableExists($id)) {
+                $ids[] = $id;
+            }
+        }
+        return $ids;
+    }
+
+    private function GetFeedbackID(): int
+    {
+        $id = $this->ReadPropertyInteger('SetpointFeedbackID');
+        if ($id > 0 && IPS_VariableExists($id)) {
+            return $id;
+        }
+        return $this->GetSetpointTargets()[0] ?? 0;
+    }
+
+    private function GetWindowIDs(): array
+    {
+        $ids = [];
+        foreach ($this->GetList('Windows') as $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id > 0 && IPS_VariableExists($id)) {
+                $ids[] = $id;
+            }
+        }
+        return $ids;
+    }
+
+    private function GetWatchedVariables(): array
+    {
+        $ids = $this->GetWindowIDs();
+        foreach (['TempID', 'HumidityID', 'PresenceID'] as $prop) {
+            $ids[] = $this->ReadPropertyInteger($prop);
+        }
+        $ids[] = $this->GetFeedbackID();
+        foreach ($this->GetList('Valves') as $row) {
+            $ids[] = (int) ($row['VariableID'] ?? 0);
+        }
+        return array_values(array_unique(array_filter($ids, function ($id) {
+            return $id > 0 && IPS_VariableExists($id);
+        })));
+    }
+
+    // ------------------------------------------------------------------ Sensoren
+
+    private function ReadSensors(): void
+    {
+        $temp = $this->ReadPropertyInteger('TempID');
+        if ($temp > 0 && IPS_VariableExists($temp)) {
+            $this->SetValueIfChanged('Ist', round((float) GetValue($temp), 1));
+        }
+
+        $valves = $this->ReadValves();
+        $sum = 0;
+        $stale = false;
+        foreach ($valves as $v) {
+            $sum += $v['value'];
+            $stale = $stale || $v['stale'];
+        }
+        $this->SetValueIfChanged('Ventil', count($valves) > 0 ? (int) round($sum / count($valves)) : 0);
+        $this->SetValueIfChanged('Stoerung', $stale);
+    }
+
+    private function ReadValves(): array
+    {
+        $result = [];
+        $staleHours = $this->ReadPropertyInteger('ValveStaleHours');
+        foreach ($this->GetList('Valves') as $index => $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id <= 0 || !IPS_VariableExists($id)) {
+                continue;
+            }
+            $var = IPS_GetVariable($id);
+            $value = GetValue($id);
+            if (is_bool($value)) {
+                $percent = $value ? 100.0 : 0.0;
+            } else {
+                $percent = (float) $value;
+                $profile = $var['VariableCustomProfile'] !== '' ? $var['VariableCustomProfile'] : $var['VariableProfile'];
+                $max = null;
+                if ($profile !== '' && IPS_VariableProfileExists($profile)) {
+                    $max = (float) IPS_GetVariableProfile($profile)['MaxValue'];
+                }
+                if (is_float($value) && (($max !== null && $max > 0 && $max <= 1.0) || ($max === null && $percent <= 1.0))) {
+                    $percent *= 100;
+                }
+            }
+            $name = trim((string) ($row['Name'] ?? ''));
+            $result[] = [
+                'name'  => $name !== '' ? $name : 'Stellantrieb ' . ($index + 1),
+                'value' => (int) round(max(0, min(100, $percent))),
+                'stale' => $staleHours > 0 && time() - (int) $var['VariableUpdated'] > $staleHours * 3600,
+            ];
+        }
+        return $result;
+    }
+
+    // ------------------------------------------------------------------ Fenster
+
+    private function ReadWindowRaw(): bool
+    {
+        $tilted = $this->ReadPropertyBoolean('TiltedAsOpen');
+        foreach ($this->GetList('Windows') as $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id <= 0 || !IPS_VariableExists($id)) {
+                continue;
+            }
+            $value = GetValue($id);
+            if (is_bool($value)) {
+                $open = !empty($row['Invert']) ? !$value : $value;
+            } elseif (is_int($value)) {
+                // z. B. Homematic IP Drehgriff: 0 zu, 1 gekippt, 2 offen
+                $open = $value >= 2 || ($value === 1 && $tilted);
+            } else {
+                $open = (bool) $value;
+            }
+            if ($open) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function OnWindowChange(): void
+    {
+        $raw = $this->ReadWindowRaw();
+        if ($raw === (bool) $this->GetValue('Fenster')) {
+            $this->SetTimerInterval('WindowTimer', 0);
+            return;
+        }
+        $s = $this->GetSettings();
+        $delay = (int) ($raw ? $s['windowOpen'] : $s['windowClose']);
+        if ($delay <= 0) {
+            $this->ApplyWindow($raw);
+        } else {
+            $this->SetTimerInterval('WindowTimer', $delay * 1000);
+        }
+    }
+
+    private function ApplyWindow(bool $open): void
+    {
+        $this->SetValue('Fenster', $open);
+        $this->WriteAttributeInteger('WindowSince', $open ? time() : 0);
+        $this->Update();
+    }
+
+    // ------------------------------------------------------------------ Boost und Override
+
+    private function StartBoost(): void
+    {
+        $minutes = max(1, (int) $this->GetSettings()['boostMinutes']);
+        $until = time() + $minutes * 60;
+        $this->WriteAttributeInteger('BoostUntil', $until);
+        $this->SetValue('Boost', true);
+        $this->SetTimerInterval('BoostTimer', $minutes * 60 * 1000);
+    }
+
+    private function StopBoost(bool $timer = true): void
+    {
+        $this->WriteAttributeInteger('BoostUntil', 0);
+        $this->SetValueIfChanged('Boost', false);
+        if ($timer) {
+            $this->SetTimerInterval('BoostTimer', 0);
+        }
+    }
+
+    private function StartOverride(float $temp): void
+    {
+        $temp = $this->ClampTemp(round($temp * 2) / 2);
+        $s = $this->GetSettings();
+        $now = time();
+        $duration = max(15, (int) $s['overrideMinutes']) * 60;
+        $until = $now + $duration;
+        if ((int) $s['overrideMode'] === 0 && (int) $this->GetValue('Betriebsart') === HZHelper::OP_AUTO) {
+            $next = $this->NextSwitches($now, 1);
+            $until = count($next) > 0 ? min($next[0]['ts'], $now + 24 * 3600) : $now + $duration;
+        }
+        $this->WriteAttributeFloat('OverrideTemp', $temp);
+        $this->SetValue('OverrideBis', $until);
+    }
+
+    private function ClearOverride(): void
+    {
+        $this->SetValueIfChanged('OverrideBis', 0);
+    }
+
+    /** Externe Änderung am Thermostat erkennen, ohne das eigene Echo als Eingriff zu werten. */
+    private function OnSetpointFeedback(float $value): void
+    {
+        $lastTime = $this->ReadAttributeInteger('LastWriteTime');
+        if ($lastTime === 0 || time() - $lastTime < 10) {
+            return;
+        }
+        if (abs($value - $this->ReadAttributeFloat('LastWritten')) < 0.25) {
+            return;
+        }
+        if (abs($value - $this->ReadAttributeFloat('PrevWritten')) < 0.25 && time() - $lastTime < 180) {
+            return; // verspätetes Echo des vorherigen Werts
+        }
+        if ($this->GetValue('Fenster') || $this->GetValue('Boost')) {
+            return;
+        }
+        $this->SendDebug('Feedback', 'Manuelle Änderung erkannt: ' . $value, 0);
+        $this->StartOverride($value);
+        $this->WriteAttributeFloat('LastWritten', $value);
+        $this->Update();
+    }
+
+    // ------------------------------------------------------------------ Schreiben
+
+    private function WriteSetpoint(float $setpoint): void
+    {
+        $written = false;
+        foreach ($this->GetSetpointTargets() as $id) {
+            if (abs((float) GetValue($id) - $setpoint) < 0.05) {
+                continue; // Funkbudget schonen: nur bei Änderung senden
+            }
+            $ok = @RequestAction($id, $setpoint);
+            if ($ok === false) {
+                $this->LogMessage('Solltemperatur konnte nicht an Variable ' . $id . ' gesendet werden', KL_WARNING);
+            }
+            $written = true;
+        }
+        if ($written || abs($this->ReadAttributeFloat('LastWritten') - $setpoint) >= 0.05) {
+            if (abs($this->ReadAttributeFloat('LastWritten') - $setpoint) >= 0.05) {
+                $this->WriteAttributeFloat('PrevWritten', $this->ReadAttributeFloat('LastWritten'));
+            }
+            $this->WriteAttributeFloat('LastWritten', $setpoint);
+            $this->WriteAttributeInteger('LastWriteTime', time());
+        }
+    }
+
+    private function WriteBoostSwitch(bool $on): void
+    {
+        $id = $this->ReadPropertyInteger('BoostSwitchID');
+        if ($id > 0 && IPS_VariableExists($id) && (bool) GetValue($id) !== $on) {
+            @RequestAction($id, $on);
+        }
+    }
+
+    // ------------------------------------------------------------------ Wochenpläne
+
+    private function EnsureSchedules(bool $reset): void
+    {
+        $this->EnsureSchedule('PlanNormal', 'Wochenplan normal', $reset, [
+            [1, 31, [[5, 30, HZHelper::MODE_KOMFORT], [8, 0, HZHelper::MODE_ECO], [16, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
+            [2, 32, [[7, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
+            [3, 64, [[7, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
+        ], 13);
+        $this->EnsureSchedule('PlanFeiertag', 'Wochenplan Feiertag', $reset, [
+            [1, 127, [[8, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
+        ], 14);
+    }
+
+    private function EnsureSchedule(string $ident, string $name, bool $reset, array $groups, int $position): int
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if ($id !== false && $reset) {
+            IPS_DeleteEvent($id);
+            $id = false;
+        }
+        $new = $id === false;
+        if ($new) {
+            $id = IPS_CreateEvent(2);
+            IPS_SetParent($id, $this->InstanceID);
+            IPS_SetIdent($id, $ident);
+            IPS_SetName($id, $name);
+        }
+        IPS_SetPosition($id, $position);
+        // Aktionen bei jedem Start setzen, damit der Aufruf die richtige Instanz trifft
+        $script = 'HZR_Update(' . $this->InstanceID . ');';
+        for ($m = HZHelper::MODE_FROST; $m <= HZHelper::MODE_KOMFORT; $m++) {
+            IPS_SetEventScheduleAction($id, $m, HZHelper::MODE_NAMES[$m], HZHelper::MODE_COLORS[$m], $script);
+        }
+        if ($new) {
+            foreach ($groups as [$groupID, $days, $points]) {
+                IPS_SetEventScheduleGroup($id, $groupID, $days);
+                // Schaltpunkt 00:00 mit dem Modus des Tagesendes, damit jeder Tag eindeutig startet
+                $last = end($points);
+                IPS_SetEventScheduleGroupPoint($id, $groupID, 1, 0, 0, 0, $last[2]);
+                $pid = 2;
+                foreach ($points as [$h, $min, $mode]) {
+                    IPS_SetEventScheduleGroupPoint($id, $groupID, $pid++, $h, $min, 0, $mode);
+                }
+            }
+            IPS_SetEventActive($id, true);
+        }
+        return $id;
+    }
+
+    /** Liefert die Schaltpunkte [Sekunde des Tages => Modus] eines Plans für einen Wochentag (1 = Mo). */
+    private function GetPoints(string $ident, int $weekday): array
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if ($id === false) {
+            return [];
+        }
+        $event = IPS_GetEvent($id);
+        $bit = 1 << ($weekday - 1);
+        $points = [];
+        foreach ($event['ScheduleGroups'] as $group) {
+            if (($group['Days'] & $bit) === 0) {
+                continue;
+            }
+            foreach ($group['Points'] as $p) {
+                $sec = $p['Start']['Hour'] * 3600 + $p['Start']['Minute'] * 60 + $p['Start']['Second'];
+                $points[$sec] = (int) $p['ActionID'];
+            }
+        }
+        ksort($points);
+        return $points;
+    }
+
+    /** Welcher Plan gilt an diesem Tag? */
+    private function PlanForDay(int $ts): array
+    {
+        $holiday = $this->GetHolidayName($ts);
+        if ($holiday !== '') {
+            if ($this->GetValue('FeiertagWieSonntag')) {
+                return ['ident' => 'PlanNormal', 'weekday' => 7, 'holiday' => $holiday];
+            }
+            return ['ident' => 'PlanFeiertag', 'weekday' => (int) date('N', $ts), 'holiday' => $holiday];
+        }
+        return ['ident' => 'PlanNormal', 'weekday' => (int) date('N', $ts), 'holiday' => ''];
+    }
+
+    private function ModeAt(int $ts): array
+    {
+        $day = $this->PlanForDay($ts);
+        $points = $this->GetPoints($day['ident'], $day['weekday']);
+        $sec = $ts - mktime(0, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts));
+        $mode = null;
+        foreach ($points as $start => $m) {
+            if ($start <= $sec) {
+                $mode = $m;
+            }
+        }
+        if ($mode === null) {
+            // Vor dem ersten Schaltpunkt gilt der letzte Modus des Vortags
+            $prev = $this->PlanForDay($ts - 86400);
+            $prevPoints = $this->GetPoints($prev['ident'], $prev['weekday']);
+            $mode = count($prevPoints) > 0 ? end($prevPoints) : HZHelper::MODE_ECO;
+        }
+        return ['mode' => (int) $mode, 'holiday' => $day['holiday'], 'ident' => $day['ident']];
+    }
+
+    /** Die nächsten Moduswechsel laut Plan, inklusive Feiertagswechsel um Mitternacht. */
+    private function NextSwitches(int $now, int $count): array
+    {
+        $candidates = [];
+        for ($d = 0; $d <= 2; $d++) {
+            $dayStart = mktime(0, 0, 0, (int) date('n', $now), (int) date('j', $now) + $d, (int) date('Y', $now));
+            if ($d > 0) {
+                $candidates[] = $dayStart;
+            }
+            $plan = $this->PlanForDay($dayStart + 43200);
+            foreach (array_keys($this->GetPoints($plan['ident'], $plan['weekday'])) as $sec) {
+                $candidates[] = $dayStart + $sec;
+            }
+        }
+        sort($candidates);
+        $current = $this->ModeAt($now)['mode'];
+        $result = [];
+        foreach (array_unique($candidates) as $ts) {
+            if ($ts <= $now) {
+                continue;
+            }
+            $at = $this->ModeAt($ts);
+            if ($at['mode'] !== $current) {
+                $result[] = ['ts' => $ts, 'mode' => $at['mode'], 'holiday' => $at['holiday']];
+                $current = $at['mode'];
+                if (count($result) >= $count) {
+                    break;
+                }
+            }
+        }
+        return $result;
+    }
+
+    private function UpdateSchedulesActive(array $plan): void
+    {
+        $normal = @IPS_GetObjectIDByIdent('PlanNormal', $this->InstanceID);
+        $holiday = @IPS_GetObjectIDByIdent('PlanFeiertag', $this->InstanceID);
+        if ($normal === false || $holiday === false) {
+            return;
+        }
+        $holidayActive = $plan['ident'] === 'PlanFeiertag';
+        if (IPS_GetEvent($normal)['EventActive'] === $holidayActive) {
+            IPS_SetEventActive($normal, !$holidayActive);
+        }
+        if (IPS_GetEvent($holiday)['EventActive'] !== $holidayActive) {
+            IPS_SetEventActive($holiday, $holidayActive);
+        }
+    }
+
+    private function NextSwitchesHtml(): string
+    {
+        $rows = '';
+        foreach ($this->NextSwitches(time(), 3) as $n) {
+            $color = sprintf('#%06X', HZHelper::MODE_COLORS[$n['mode']]);
+            $rows .= '<tr><td style="padding:2px 12px 2px 0">' . $this->FormatWhen($n['ts']) . '</td>'
+                . '<td style="padding:2px 12px 2px 0"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:' . $color . '"></span> '
+                . HZHelper::MODE_NAMES[$n['mode']] . '</td>'
+                . '<td style="padding:2px 0;font-weight:600">' . $this->ModeTempText($n['mode']) . '</td></tr>';
+        }
+        if ($rows === '') {
+            return '<div>Keine Schaltungen in den nächsten 48 Stunden</div>';
+        }
+        return '<table style="border-collapse:collapse">' . $rows . '</table>';
+    }
+
+    private function PlanRows(string $ident): array
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if ($id === false) {
+            return [];
+        }
+        $rows = [];
+        $groups = IPS_GetEvent($id)['ScheduleGroups'];
+        usort($groups, function ($a, $b) {
+            return $a['ID'] <=> $b['ID'];
+        });
+        foreach ($groups as $group) {
+            $points = [];
+            foreach ($group['Points'] as $p) {
+                $points[$p['Start']['Hour'] * 3600 + $p['Start']['Minute'] * 60 + $p['Start']['Second']] = (int) $p['ActionID'];
+            }
+            if (count($points) === 0) {
+                continue;
+            }
+            ksort($points);
+            $starts = array_keys($points);
+            $segs = [];
+            if ($starts[0] > 0) {
+                $segs[] = ['f' => 0, 't' => $starts[0], 'm' => end($points)];
+            }
+            foreach ($starts as $i => $start) {
+                $segs[] = ['f' => $start, 't' => $starts[$i + 1] ?? 86400, 'm' => $points[$start]];
+            }
+            $rows[] = ['day' => $ident === 'PlanFeiertag' ? 'Feiertag' : $this->DaysLabel((int) $group['Days']), 'segs' => $segs];
+        }
+        return $rows;
+    }
+
+    private function DaysLabel(int $days): string
+    {
+        if ($days === 127) {
+            return 'Alle Tage';
+        }
+        $list = [];
+        for ($d = 1; $d <= 7; $d++) {
+            if ($days & (1 << ($d - 1))) {
+                $list[] = $d;
+            }
+        }
+        if (count($list) > 2 && end($list) - $list[0] === count($list) - 1) {
+            return self::DAY_SHORT[$list[0]] . '–' . self::DAY_SHORT[end($list)];
+        }
+        return implode(', ', array_map(function ($d) {
+            return self::DAY_SHORT[$d];
+        }, $list));
+    }
+
+    // ------------------------------------------------------------------ Anzeige
+
+    private function UpdateHidden(): void
+    {
+        $map = [
+            'Ist'     => ['Ist'],
+            'Soll'    => ['Soll'],
+            'Ventil'  => ['Ventil'],
+            'Fenster' => ['Fenster'],
+            'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
+            'Next'    => ['NaechsteSchaltungen'],
+            'Temps'   => array_values(HZHelper::TEMP_IDENTS),
+        ];
+        $show = $this->GetShowEffective();
+        foreach ($map as $key => $idents) {
+            $hidden = !$show[$key];
+            foreach ($idents as $ident) {
+                $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+                if ($id !== false && IPS_GetObject($id)['ObjectIsHidden'] !== $hidden) {
+                    IPS_SetHidden($id, $hidden);
+                }
+            }
+        }
+    }
+
+    /** Wirksame Anzeige je Schalter: Raumeinstellung, sonst Vorgabe der Zentrale. */
+    private function GetShowEffective(?array $settings = null): array
+    {
+        $central = ($settings ?? $this->GetSettings())['show'] ?? [];
+        $result = [];
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            $cfg = (int) $this->GetValue('Anzeige_' . $key);
+            if ($cfg === HZHelper::SHOW_ON) {
+                $result[$key] = true;
+            } elseif ($cfg === HZHelper::SHOW_OFF) {
+                $result[$key] = false;
+            } else {
+                $result[$key] = (bool) ($central[$key] ?? true);
+            }
+        }
+        return $result;
+    }
+
+    private function BuildTileState(): array
+    {
+        $mode = (int) $this->GetValue('AktiverModus');
+        $humidityID = $this->ReadPropertyInteger('HumidityID');
+        $settings = $this->GetSettings();
+        $show = $this->GetShowEffective($settings);
+        $showCfg = [];
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            $showCfg[$key] = (int) $this->GetValue('Anzeige_' . $key);
+        }
+        $next = [];
+        foreach ($this->NextSwitches(time(), 3) as $n) {
+            $next[] = [
+                'when' => $this->FormatWhen($n['ts']) . ($n['holiday'] !== '' ? ' (Feiertag)' : ''),
+                'mode' => $n['mode'],
+                'temp' => $this->ModeTempText($n['mode']),
+            ];
+        }
+        $temps = [];
+        foreach (HZHelper::TEMP_IDENTS as $m => $ident) {
+            $temps[] = ['mode' => $m, 'value' => (float) $this->GetValue($ident)];
+        }
+        $op = (int) $this->GetValue('Betriebsart');
+        $override = (int) $this->GetValue('OverrideBis') > time();
+        $windowSince = $this->ReadAttributeInteger('WindowSince');
+
+        return [
+            'name'        => IPS_GetName($this->InstanceID),
+            'mode'        => $mode,
+            'modes'       => HZHelper::MODE_NAMES,
+            'colors'      => array_map(function ($c) {
+                return sprintf('#%06X', $c);
+            }, HZHelper::MODE_COLORS),
+            'ist'         => (float) $this->GetValue('Ist'),
+            'humidity'    => ($humidityID > 0 && IPS_VariableExists($humidityID)) ? (float) GetValue($humidityID) : null,
+            'soll'        => (float) $this->GetValue('Soll'),
+            'valves'      => $this->ReadValves(),
+            'valve'       => (int) $this->GetValue('Ventil'),
+            'window'      => (bool) $this->GetValue('Fenster'),
+            'windowSince' => $windowSince > 0 ? date('H:i', $windowSince) : '',
+            'reason'      => (string) $this->GetValue('Grund'),
+            'op'          => $op,
+            'boost'       => (bool) $this->GetValue('Boost'),
+            'canReset'    => $op !== HZHelper::OP_AUTO || $override || $this->GetValue('Boost'),
+            'show'        => $show,
+            'showCfg'     => $showCfg,
+            'showCentral' => $settings['show'],
+            'showLabels'  => HZHelper::SHOW_ITEMS,
+            'next'        => $next,
+            'planned'     => $op === HZHelper::OP_AUTO,
+            'plans'       => ['normal' => $this->PlanRows('PlanNormal'), 'feiertag' => $this->PlanRows('PlanFeiertag')],
+            'likeSunday'  => (bool) $this->GetValue('FeiertagWieSonntag'),
+            'temps'       => $temps,
+            'boostMinutes' => (int) $settings['boostMinutes'],
+            'nextHoliday' => (string) $settings['nextHoliday'],
+            'fault'       => (bool) $this->GetValue('Stoerung'),
+        ];
+    }
+
+    private function UpdateTile(): void
+    {
+        $this->UpdateVisualizationValue(json_encode($this->BuildTileState()));
+    }
+
+    // ------------------------------------------------------------------ Hilfsfunktionen
+
+    private function ModeTempText(int $mode): string
+    {
+        if ($mode === HZHelper::MODE_AUS) {
+            return 'Aus';
+        }
+        if ($mode === HZHelper::MODE_BOOST) {
+            return 'Boost';
+        }
+        return HZHelper::FormatTemp((float) $this->GetValue(HZHelper::TEMP_IDENTS[$mode]));
+    }
+
+    private function FormatWhen(int $ts): string
+    {
+        $today = mktime(0, 0, 0);
+        if ($ts < $today + 86400) {
+            return date('H:i', $ts);
+        }
+        if ($ts < $today + 2 * 86400) {
+            return 'morgen ' . date('H:i', $ts);
+        }
+        return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('H:i', $ts);
+    }
+
+    private function ClampTemp(float $value): float
+    {
+        return max(5.0, min(30.0, $value));
+    }
+
+    private function SetValueIfChanged(string $ident, $value): void
+    {
+        if ($this->GetValue($ident) !== $value) {
+            $this->SetValue($ident, $value);
+        }
+    }
+}
