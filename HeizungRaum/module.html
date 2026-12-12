@@ -68,11 +68,11 @@
 
         // Ist und Soll
         h += '<div class="row wrap" style="gap:20px;align-items:flex-end">';
-        if (sh.Show_Ist) {
+        if (sh.Ist) {
             h += '<div><div class="muted">Ist</div><div class="big">' + fmt(S.ist) + '</div>'
                 + (S.humidity !== null ? '<div class="muted">Luftfeuchte ' + Math.round(S.humidity) + ' %</div>' : '') + '</div>';
         }
-        if (sh.Show_Soll) {
+        if (sh.Soll) {
             var sollText = S.mode === 0 ? 'Aus' : (S.mode === 6 ? 'Boost' : fmt(S.soll));
             h += '<div><div class="muted">Soll</div><div class="row">'
                 + '<button class="round" aria-label="Solltemperatur senken" onclick="act(\'SollStep\', -0.5)">−</button>'
@@ -82,7 +82,7 @@
         h += '</div>';
 
         // Ventile
-        if (sh.Show_Ventil && S.valves.length) {
+        if (sh.Ventil && S.valves.length) {
             h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="row between muted"><span>Ventil'
                 + (S.valves.length > 1 ? ' (Durchschnitt aus ' + S.valves.length + ')' : '') + '</span><span>' + S.valve + ' %</span></div>';
             if (S.valves.length > 1) {
@@ -98,7 +98,7 @@
         }
 
         // Fenster
-        if (sh.Show_Fenster) {
+        if (sh.Fenster) {
             h += '<div class="row ' + (S.window ? 'warn' : 'muted') + '" style="font-size:13px">'
                 + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="4" y1="12" x2="20" y2="12"/></svg>'
                 + '<span>' + (S.window ? 'Fenster offen' + (S.windowSince ? ' seit ' + S.windowSince : '') : 'Fenster zu') + '</span></div>';
@@ -107,28 +107,16 @@
             h += '<div class="warn" style="font-size:13px">Störung: ein Stellantrieb meldet sich nicht</div>';
         }
 
-        // Grund und Tasten
-        h += '<div class="card" style="font-size:13px">Grund: ' + esc(S.reason) + '</div>';
+        // Tasten, Grund, darunter die Wochenpläne
         h += '<div class="row wrap">'
             + '<button class="pill' + (S.boost ? ' on' : '') + '" style="' + (S.boost ? 'background:' + c[6] + ';border-color:' + c[6] : '') + '" onclick="act(\'Boost\', ' + (!S.boost) + ')">'
             + (S.boost ? 'Boost beenden' : 'Boost ' + S.boostMinutes + ' min') + '</button>'
             + (S.canReset ? '<button class="pill" style="border-color:#4c9eff;color:#4c9eff" onclick="act(\'Reset\', true)">Zurück zu Auto</button>' : '')
             + '</div>';
-
-        // Nächste Schaltungen
-        if (sh.Show_Next) {
-            h += '<div class="card"><h3>Nächste Schaltungen' + (S.planned ? '' : ' (Plan pausiert, Betriebsart fest)') + '</h3>';
-            if (!S.next.length) { h += '<div class="muted">Keine in den nächsten 48 Stunden</div>'; }
-            S.next.forEach(function (n) {
-                h += '<div class="row"><span style="width:120px;flex:none" class="muted">' + esc(n.when) + '</span>'
-                    + '<span class="dot" style="background:' + c[n.mode] + '"></span><span style="flex:1">' + esc(S.modes[n.mode]) + '</span>'
-                    + '<span style="font-weight:600">' + esc(n.temp) + '</span></div>';
-            });
-            h += '</div>';
-        }
+        h += '<div class="card" style="font-size:13px">Grund: ' + esc(S.reason) + '</div>';
 
         // Wochenpläne
-        if (sh.Show_Plaene) {
+        if (sh.Plaene) {
             var rows = ui.tab === 'normal' ? S.plans.normal : S.plans.feiertag;
             if (ui.tab === 'feiertag' && S.likeSunday) {
                 rows = S.plans.normal.filter(function (r) { return r.day.indexOf('So') >= 0 || r.day === 'Alle Tage'; })
@@ -160,6 +148,19 @@
                 + (S.nextHoliday ? ' Nächster Feiertag: ' + esc(S.nextHoliday) : '') + '</div></div>';
         }
 
+
+        // Nächste Schaltungen
+        if (sh.Next) {
+            h += '<div class="card"><h3>Nächste Schaltungen' + (S.planned ? '' : ' (Plan pausiert, Betriebsart fest)') + '</h3>';
+            if (!S.next.length) { h += '<div class="muted">Keine in den nächsten 48 Stunden</div>'; }
+            S.next.forEach(function (n) {
+                h += '<div class="row"><span style="width:120px;flex:none" class="muted">' + esc(n.when) + '</span>'
+                    + '<span class="dot" style="background:' + c[n.mode] + '"></span><span style="flex:1">' + esc(S.modes[n.mode]) + '</span>'
+                    + '<span style="font-weight:600">' + esc(n.temp) + '</span></div>';
+            });
+            h += '</div>';
+        }
+
         // Einstellungen
         if (ui.settings) {
             h += '<div class="card"><h3>Betriebsart</h3><div class="row wrap" style="gap:6px">';
@@ -180,11 +181,17 @@
             });
             h += '</div>';
 
-            var labels = { Show_Ist: 'Ist-Temperatur', Show_Soll: 'Solltemperatur', Show_Ventil: 'Ventilposition', Show_Fenster: 'Fensterstatus', Show_Plaene: 'Wochenpläne', Show_Next: 'Nächste Schaltungen' };
-            h += '<div class="card"><h3>Anzeige</h3>';
-            Object.keys(labels).forEach(function (k) {
-                h += '<button class="switch" onclick="act(\'' + k + '\', ' + (!sh[k]) + ')"><span>' + labels[k] + '</span>'
-                    + '<span class="track' + (sh[k] ? ' on' : '') + '"><span class="knob"></span></span></button>';
+            var opts = [[0, 'Zentrale'], [1, 'an'], [2, 'aus']];
+            h += '<div class="card"><h3>Anzeige in diesem Raum</h3><div class="muted">„Zentrale“ übernimmt die hausweite Vorgabe.</div>';
+            Object.keys(S.showLabels).forEach(function (k) {
+                var cfg = S.showCfg[k];
+                h += '<div class="row between wrap" style="min-height:36px"><span>' + esc(S.showLabels[k])
+                    + (cfg === 0 ? ' <span class="muted">(' + (S.showCentral[k] ? 'an' : 'aus') + ')</span>' : '') + '</span><span class="row" style="gap:4px">';
+                opts.forEach(function (o) {
+                    var on = cfg === o[0];
+                    h += '<button class="pill' + (on ? ' on' : '') + '" style="min-height:30px;padding:0 10px;' + (on ? 'background:#4c9eff;border-color:#4c9eff' : '') + '" onclick="act(\'Anzeige_' + k + '\', ' + o[0] + ')">' + o[1] + '</button>';
+                });
+                h += '</span></div>';
             });
             h += '</div>';
         }

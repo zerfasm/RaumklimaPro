@@ -63,6 +63,21 @@ if (!class_exists('HZHelper')) {
             5 => 21.0,
         ];
 
+        // Anzeige-Schalter: Schlüssel => Bezeichnung
+        public const SHOW_ITEMS = [
+            'Ist'     => 'Ist-Temperatur',
+            'Soll'    => 'Solltemperatur',
+            'Ventil'  => 'Ventilposition',
+            'Fenster' => 'Fensterstatus',
+            'Plaene'  => 'Wochenpläne',
+            'Next'    => 'Nächste Schaltungen',
+        ];
+
+        // Raum-Einstellung je Anzeige-Schalter (Profil HZ.Anzeige)
+        public const SHOW_CENTRAL = 0;
+        public const SHOW_ON = 1;
+        public const SHOW_OFF = 2;
+
         public const STATES = [
             ''   => 'Nur bundesweite Feiertage',
             'BW' => 'Baden-Württemberg',
@@ -112,6 +127,13 @@ if (!class_exists('HZHelper')) {
                 IPS_SetVariableProfileIcon('HZ.Ventil', 'Intensity');
                 IPS_SetVariableProfileValues('HZ.Ventil', 0, 100, 1);
                 IPS_SetVariableProfileText('HZ.Ventil', '', ' %');
+            }
+            if (!IPS_VariableProfileExists('HZ.Anzeige')) {
+                IPS_CreateVariableProfile('HZ.Anzeige', 1);
+                IPS_SetVariableProfileIcon('HZ.Anzeige', 'Eyes');
+                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_CENTRAL, 'wie Zentrale', '', -1);
+                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_ON, 'an', '', 0x5CC98A);
+                IPS_SetVariableProfileAssociation('HZ.Anzeige', self::SHOW_OFF, 'aus', '', 0x8B9099);
             }
             if (!IPS_VariableProfileExists('HZ.Hausmodus')) {
                 IPS_CreateVariableProfile('HZ.Hausmodus', 1);

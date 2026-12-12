@@ -48,6 +48,7 @@ class HeizungZentrale extends IPSModule
         $this->RegisterAttributeFloat('DaySum', 0.0);
         $this->RegisterAttributeInteger('DayCount', 0);
         $this->RegisterAttributeString('DailyMeans', '[]');
+        $this->RegisterAttributeBoolean('ShowInitialized', false);
 
         $this->RegisterTimer('Midnight', 0, 'HZZ_Midnight($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Tick', 0, 'HZZ_Tick($_IPS[\'TARGET\']);');
@@ -70,6 +71,19 @@ class HeizungZentrale extends IPSModule
         $this->RegisterVariableFloat('AussenMittel', 'Außentemperatur Tagesmittel (gestern)', '~Temperature', 41);
         $this->RegisterVariableInteger('FensterOffen', 'Räume mit offenem Fenster', '', 50);
         $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
+
+        // Hausweite Anzeige-Schalter (Räume können je Schalter abweichen)
+        $pos = 60;
+        foreach (HZHelper::SHOW_ITEMS as $key => $label) {
+            $this->RegisterVariableBoolean('Show_' . $key, $label . ' anzeigen', '~Switch', $pos++);
+            $this->EnableAction('Show_' . $key);
+        }
+        if (!$this->ReadAttributeBoolean('ShowInitialized')) {
+            foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+                $this->SetValue('Show_' . $key, true);
+            }
+            $this->WriteAttributeBoolean('ShowInitialized', true);
+        }
 
         // Nachrichten neu registrieren
         foreach ($this->GetMessageList() as $senderID => $messages) {
@@ -129,6 +143,11 @@ class HeizungZentrale extends IPSModule
                 $this->NotifyRooms();
                 break;
             default:
+                if (strpos($Ident, 'Show_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 5)])) {
+                    $this->SetValue($Ident, (bool) $Value);
+                    $this->NotifyRooms();
+                    break;
+                }
                 throw new Exception('Unbekannter Ident: ' . $Ident);
         }
     }
@@ -207,6 +226,7 @@ class HeizungZentrale extends IPSModule
             'minTemp'         => $this->ReadPropertyFloat('MinTemp'),
             'defaults'        => $this->GetDefaultTemps(),
             'nextHoliday'     => $this->GetValue('NaechsterFeiertag'),
+            'show'            => $this->GetShowDefaults(),
         ]);
     }
 
@@ -260,6 +280,15 @@ class HeizungZentrale extends IPSModule
             }
         }
         return json_encode($form);
+    }
+
+    private function GetShowDefaults(): array
+    {
+        $show = [];
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            $show[$key] = (bool) $this->GetValue('Show_' . $key);
+        }
+        return $show;
     }
 
     private function GetDefaultTemps(): array

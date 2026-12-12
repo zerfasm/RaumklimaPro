@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.0.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.1.
 
 ## Inhalt
 
@@ -71,6 +71,16 @@ Zusätzlich gilt immer die Sicherheits-Frostgrenze (Standard 5 °C).
 Ein Override entsteht, wenn jemand die Solltemperatur in der Visualisierung ändert oder am
 Thermostat dreht. Das eigene Echo nach einem Schreibvorgang wird dabei nicht als Eingriff gewertet.
 
+## Anzeige-Schalter
+
+Welche Werte angezeigt werden, legst du **hausweit in der Zentrale** fest (Schalter `… anzeigen`
+für Ist, Soll, Ventil, Fenster, Wochenpläne und nächste Schaltungen, Standard: alle an).
+Jeder Raum hat pro Schalter die Variable `Anzeige …` mit **wie Zentrale** (Standard), **an** oder **aus**.
+So reicht eine Änderung in der Zentrale für alle Räume, und einzelne Räume weichen nur bei Bedarf ab.
+In der Kachel stellst du das unter ⚙ ein. Ausgeblendete Werte werden auch im WebFront versteckt.
+
+In der Kachel und im Objektbaum stehen die Wochenpläne direkt unter der Zeile **Grund**.
+
 ## Wochenpläne und Feiertage
 
 Unter jedem Raum liegen zwei Wochenplan-Ereignisse: **Wochenplan normal** (Mo–Fr, Sa, So)
@@ -87,6 +97,13 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 - Feiertage nur für Deutschland. Fronleichnam in Teilen von Sachsen und Thüringen sowie
   Mariä Himmelfahrt in Teilen Bayerns sind nicht enthalten (bei Bedarf als eigener Feiertag eintragen).
 - Die Störungsüberwachung der Stellantriebe ist standardmäßig aus, weil manche Systeme nur bei Änderung senden.
+
+## Änderungen
+
+| Version | Änderung |
+| --- | --- |
+| 1.1 | Anzeige-Schalter hausweit in der Zentrale, Raum wählt „wie Zentrale / an / aus“. Die alten Raum-Schalter aus 1.0 werden beim Update automatisch entfernt. Wochenpläne stehen unter „Grund“. |
+| 1.0 | Erste Version |
 
 ## Funktionen für Skripte
 

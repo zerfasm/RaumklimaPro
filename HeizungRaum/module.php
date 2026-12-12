@@ -8,15 +8,6 @@ class HeizungRaum extends IPSModule
 {
     private const CENTRAL_GUID = '{6BBDBD04-0099-4FFB-BFC8-80DFAC38E260}';
 
-    private const SHOW_IDENTS = [
-        'Show_Ist'     => 'Ist-Temperatur anzeigen',
-        'Show_Soll'    => 'Solltemperatur anzeigen',
-        'Show_Ventil'  => 'Ventilposition anzeigen',
-        'Show_Fenster' => 'Fensterstatus anzeigen',
-        'Show_Plaene'  => 'Wochenpläne anzeigen',
-        'Show_Next'    => 'Nächste Schaltungen anzeigen',
-    ];
-
     private const DAY_SHORT = [1 => 'Mo', 2 => 'Di', 3 => 'Mi', 4 => 'Do', 5 => 'Fr', 6 => 'Sa', 7 => 'So'];
 
     // ------------------------------------------------------------------ Lebenszyklus
@@ -85,18 +76,19 @@ class HeizungRaum extends IPSModule
             $this->EnableAction($ident);
         }
         $pos = 60;
-        foreach (self::SHOW_IDENTS as $ident => $name) {
-            $this->RegisterVariableBoolean($ident, $name, '~Switch', $pos++);
-            $this->EnableAction($ident);
+        foreach (HZHelper::SHOW_ITEMS as $key => $label) {
+            // Version 1.0 hatte hier Boolean-Schalter im Raum: entfernen
+            if (@IPS_GetObjectIDByIdent('Show_' . $key, $this->InstanceID) !== false) {
+                $this->UnregisterVariable('Show_' . $key);
+            }
+            $this->RegisterVariableInteger('Anzeige_' . $key, 'Anzeige ' . $label, 'HZ.Anzeige', $pos++);
+            $this->EnableAction('Anzeige_' . $key);
         }
 
         if (!$this->ReadAttributeBoolean('Initialized')) {
             $defaults = $this->GetSettings()['defaults'];
             foreach (HZHelper::TEMP_IDENTS as $mode => $ident) {
                 $this->SetValue($ident, (float) ($defaults[$mode] ?? HZHelper::DEFAULT_TEMPS[$mode]));
-            }
-            foreach (array_keys(self::SHOW_IDENTS) as $ident) {
-                $this->SetValue($ident, true);
             }
             $this->WriteAttributeBoolean('Initialized', true);
         }
@@ -209,8 +201,8 @@ class HeizungRaum extends IPSModule
             default:
                 if (in_array($Ident, HZHelper::TEMP_IDENTS, true)) {
                     $this->SetValue($Ident, $this->ClampTemp((float) $Value));
-                } elseif (array_key_exists($Ident, self::SHOW_IDENTS)) {
-                    $this->SetValue($Ident, (bool) $Value);
+                } elseif (strpos($Ident, 'Anzeige_') === 0 && isset(HZHelper::SHOW_ITEMS[substr($Ident, 8)])) {
+                    $this->SetValue($Ident, max(0, min(2, (int) $Value)));
                 } else {
                     throw new Exception('Unbekannter Ident: ' . $Ident);
                 }
@@ -401,6 +393,7 @@ class HeizungRaum extends IPSModule
             'minTemp'         => 5.0,
             'defaults'        => HZHelper::DEFAULT_TEMPS,
             'nextHoliday'     => '',
+            'show'            => array_fill_keys(array_keys(HZHelper::SHOW_ITEMS), true),
         ];
         $central = $this->GetCentralID();
         if ($central > 0) {
@@ -682,10 +675,10 @@ class HeizungRaum extends IPSModule
             [1, 31, [[5, 30, HZHelper::MODE_KOMFORT], [8, 0, HZHelper::MODE_ECO], [16, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
             [2, 32, [[7, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
             [3, 64, [[7, 30, HZHelper::MODE_KOMFORT], [22, 30, HZHelper::MODE_NACHT]]],
-        ], 80);
+        ], 13);
         $this->EnsureSchedule('PlanFeiertag', 'Wochenplan Feiertag', $reset, [
             [1, 127, [[8, 0, HZHelper::MODE_KOMFORT], [23, 0, HZHelper::MODE_NACHT]]],
-        ], 81);
+        ], 14);
     }
 
     private function EnsureSchedule(string $ident, string $name, bool $reset, array $groups, int $position): int
@@ -701,8 +694,8 @@ class HeizungRaum extends IPSModule
             IPS_SetParent($id, $this->InstanceID);
             IPS_SetIdent($id, $ident);
             IPS_SetName($id, $name);
-            IPS_SetPosition($id, $position);
         }
+        IPS_SetPosition($id, $position);
         // Aktionen bei jedem Start setzen, damit der Aufruf die richtige Instanz trifft
         $script = 'HZR_Update(' . $this->InstanceID . ');';
         for ($m = HZHelper::MODE_FROST; $m <= HZHelper::MODE_KOMFORT; $m++) {
@@ -902,15 +895,16 @@ class HeizungRaum extends IPSModule
     private function UpdateHidden(): void
     {
         $map = [
-            'Show_Ist'     => ['Ist'],
-            'Show_Soll'    => ['Soll'],
-            'Show_Ventil'  => ['Ventil'],
-            'Show_Fenster' => ['Fenster'],
-            'Show_Plaene'  => ['PlanNormal', 'PlanFeiertag'],
-            'Show_Next'    => ['NaechsteSchaltungen'],
+            'Ist'     => ['Ist'],
+            'Soll'    => ['Soll'],
+            'Ventil'  => ['Ventil'],
+            'Fenster' => ['Fenster'],
+            'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
+            'Next'    => ['NaechsteSchaltungen'],
         ];
-        foreach ($map as $show => $idents) {
-            $hidden = !$this->GetValue($show);
+        $show = $this->GetShowEffective();
+        foreach ($map as $key => $idents) {
+            $hidden = !$show[$key];
             foreach ($idents as $ident) {
                 $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
                 if ($id !== false && IPS_GetObject($id)['ObjectIsHidden'] !== $hidden) {
@@ -920,13 +914,33 @@ class HeizungRaum extends IPSModule
         }
     }
 
+    /** Wirksame Anzeige je Schalter: Raumeinstellung, sonst Vorgabe der Zentrale. */
+    private function GetShowEffective(?array $settings = null): array
+    {
+        $central = ($settings ?? $this->GetSettings())['show'] ?? [];
+        $result = [];
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            $cfg = (int) $this->GetValue('Anzeige_' . $key);
+            if ($cfg === HZHelper::SHOW_ON) {
+                $result[$key] = true;
+            } elseif ($cfg === HZHelper::SHOW_OFF) {
+                $result[$key] = false;
+            } else {
+                $result[$key] = (bool) ($central[$key] ?? true);
+            }
+        }
+        return $result;
+    }
+
     private function BuildTileState(): array
     {
         $mode = (int) $this->GetValue('AktiverModus');
         $humidityID = $this->ReadPropertyInteger('HumidityID');
-        $show = [];
-        foreach (array_keys(self::SHOW_IDENTS) as $ident) {
-            $show[$ident] = (bool) $this->GetValue($ident);
+        $settings = $this->GetSettings();
+        $show = $this->GetShowEffective($settings);
+        $showCfg = [];
+        foreach (array_keys(HZHelper::SHOW_ITEMS) as $key) {
+            $showCfg[$key] = (int) $this->GetValue('Anzeige_' . $key);
         }
         $next = [];
         foreach ($this->NextSwitches(time(), 3) as $n) {
@@ -942,7 +956,6 @@ class HeizungRaum extends IPSModule
         }
         $op = (int) $this->GetValue('Betriebsart');
         $override = (int) $this->GetValue('OverrideBis') > time();
-        $settings = $this->GetSettings();
         $windowSince = $this->ReadAttributeInteger('WindowSince');
 
         return [
@@ -964,6 +977,9 @@ class HeizungRaum extends IPSModule
             'boost'       => (bool) $this->GetValue('Boost'),
             'canReset'    => $op !== HZHelper::OP_AUTO || $override || $this->GetValue('Boost'),
             'show'        => $show,
+            'showCfg'     => $showCfg,
+            'showCentral' => $settings['show'],
+            'showLabels'  => HZHelper::SHOW_ITEMS,
             'next'        => $next,
             'planned'     => $op === HZHelper::OP_AUTO,
             'plans'       => ['normal' => $this->PlanRows('PlanNormal'), 'feiertag' => $this->PlanRows('PlanFeiertag')],
