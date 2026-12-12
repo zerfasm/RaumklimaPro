@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.9.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.9.1.
 
 Autor: Zerfasm
 
@@ -152,6 +152,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.9.1 | Beide Kacheln an die Kachel-Visualisierung angepasst: deren Ränder, Schrift und Farben (Akzent, Text, Fehler) werden genutzt, kein eigener Titel mehr (keine Überlagerung mit Titel und Vergrößern-Symbol), Statuszeile wieder einzeilig, nichts mehr abgeschnitten, „1 Raum“. |
 | 1.9 | Neue Kachel „Hausübersicht“ der Zentrale (alle Räume mit Ist, Soll, farbigem Status, Fenster, Störung; Kacheln oder Liste; Klick öffnet den Raum). Geräte-Erreichbarkeit: „Störung“ ist jetzt Text, z. B. „STA-Essen-Ost nicht erreichbar seit 14:20“ (Zentrale → Geräte-Erreichbarkeit, ab Werk 120 min, 0 = aus), Beginn und Ende im Schaltprotokoll. Anwesenheit: Variable „Abwesend nach“ in der Zentrale (ab Werk 30 min), Rückkehr sofort. „Nächste Schaltung“ steht direkt unter „Status“, vor den Wochenplänen. |
 | 1.8.9 | Wochenpläne hängen wieder allein an „Wochenpläne anzeigen“ (Kopplung an „Einstellungen anzeigen“ aus 1.8.7/1.8.8 zurückgenommen). Schalter „Nächste Schaltungen anzeigen“ heißt jetzt „Nächste Schaltung anzeigen“. |
 | 1.8.8 | Wochenpläne: „Einstellungen anzeigen“ schaltet „Wochenpläne anzeigen“ mit um, statt die Pläne fest zu sperren. So lassen sie sich jederzeit wieder einblenden. |
