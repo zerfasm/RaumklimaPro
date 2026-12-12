@@ -1,0 +1,355 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/HeizungHelper.php';
+
+class HeizungZentrale extends IPSModule
+{
+    private const ROOM_GUID = '{A42F83FE-7952-4D82-BD58-305CCB2AC96B}';
+
+    public function Create()
+    {
+        parent::Create();
+
+        // Feiertage
+        $this->RegisterPropertyString('Bundesland', '');
+        $this->RegisterPropertyString('ExtraHolidays', '[]');
+
+        // Standardtemperaturen (werden bei neuen Räumen übernommen)
+        $this->RegisterPropertyFloat('DefFrost', 7.0);
+        $this->RegisterPropertyFloat('DefAbwesend', 16.0);
+        $this->RegisterPropertyFloat('DefEco', 18.0);
+        $this->RegisterPropertyFloat('DefNacht', 17.0);
+        $this->RegisterPropertyFloat('DefKomfort', 21.0);
+
+        // Verhalten
+        $this->RegisterPropertyInteger('BoostMinutes', 30);
+        $this->RegisterPropertyInteger('OverrideMode', 0); // 0 = bis nächster Schaltpunkt, 1 = feste Dauer
+        $this->RegisterPropertyInteger('OverrideMinutes', 120);
+        $this->RegisterPropertyInteger('WindowDelayOpen', 60);
+        $this->RegisterPropertyInteger('WindowDelayClose', 30);
+        $this->RegisterPropertyFloat('MinTemp', 5.0);
+
+        // Anwesenheit
+        $this->RegisterPropertyInteger('PresenceID', 0);
+        $this->RegisterPropertyBoolean('PresenceAutoAway', false);
+
+        // Sommerabschaltung
+        $this->RegisterPropertyInteger('OutdoorID', 0);
+        $this->RegisterPropertyBoolean('SummerEnabled', false);
+        $this->RegisterPropertyFloat('SummerThreshold', 16.0);
+        $this->RegisterPropertyInteger('SummerDays', 3);
+
+        // Urlaub
+        $this->RegisterPropertyInteger('VacationPreheatHours', 3);
+
+        $this->RegisterAttributeString('DayKey', '');
+        $this->RegisterAttributeFloat('DaySum', 0.0);
+        $this->RegisterAttributeInteger('DayCount', 0);
+        $this->RegisterAttributeString('DailyMeans', '[]');
+
+        $this->RegisterTimer('Midnight', 0, 'HZZ_Midnight($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('Tick', 0, 'HZZ_Tick($_IPS[\'TARGET\']);');
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        HZHelper::RegisterProfiles();
+
+        $this->RegisterVariableInteger('Hausmodus', 'Hausmodus', 'HZ.Hausmodus', 10);
+        $this->EnableAction('Hausmodus');
+        $this->RegisterVariableInteger('UrlaubBis', 'Urlaub bis', '~UnixTimestampDate', 20);
+        $this->EnableAction('UrlaubBis');
+        $this->RegisterVariableBoolean('Feiertag', 'Heute Feiertag', '~Switch', 30);
+        $this->RegisterVariableString('FeiertagName', 'Feiertag heute', '', 31);
+        $this->RegisterVariableString('NaechsterFeiertag', 'Nächster Feiertag', '', 32);
+        $this->RegisterVariableBoolean('Sommerbetrieb', 'Sommerabschaltung aktiv', '~Switch', 40);
+        $this->RegisterVariableFloat('AussenMittel', 'Außentemperatur Tagesmittel (gestern)', '~Temperature', 41);
+        $this->RegisterVariableInteger('FensterOffen', 'Räume mit offenem Fenster', '', 50);
+        $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
+
+        // Nachrichten neu registrieren
+        foreach ($this->GetMessageList() as $senderID => $messages) {
+            foreach ($messages as $message) {
+                $this->UnregisterMessage($senderID, $message);
+            }
+        }
+        foreach ($this->GetReferenceList() as $ref) {
+            $this->UnregisterReference($ref);
+        }
+        $this->RegisterMessage(0, IPS_KERNELMESSAGE);
+        foreach (['PresenceID', 'OutdoorID'] as $prop) {
+            $id = $this->ReadPropertyInteger($prop);
+            if ($id > 0 && IPS_VariableExists($id)) {
+                $this->RegisterMessage($id, VM_UPDATE);
+                $this->RegisterReference($id);
+            }
+        }
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        $this->SetTimerInterval('Tick', 5 * 60 * 1000);
+        $this->ScheduleMidnight();
+        $this->UpdateHoliday();
+        $this->SetStatus(102);
+        $this->NotifyRooms();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELMESSAGE && $Data[0] === KR_READY) {
+            $this->ApplyChanges();
+            return;
+        }
+        if ($Message === VM_UPDATE && $SenderID === $this->ReadPropertyInteger('PresenceID') && $Data[1]) {
+            $this->NotifyRooms();
+        }
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Hausmodus':
+                $this->SetValue('Hausmodus', (int) $Value);
+                if ((int) $Value !== HZHelper::HOUSE_URLAUB) {
+                    $this->SetValue('UrlaubBis', 0);
+                }
+                $this->NotifyRooms();
+                break;
+            case 'UrlaubBis':
+                $this->SetValue('UrlaubBis', (int) $Value);
+                if ((int) $Value > time()) {
+                    $this->SetValue('Hausmodus', HZHelper::HOUSE_URLAUB);
+                }
+                $this->NotifyRooms();
+                break;
+            default:
+                throw new Exception('Unbekannter Ident: ' . $Ident);
+        }
+    }
+
+    /** Täglich kurz nach Mitternacht. */
+    public function Midnight()
+    {
+        $this->CloseDay();
+        $this->UpdateHoliday();
+        $this->ScheduleMidnight();
+        $this->NotifyRooms();
+    }
+
+    /** Alle 5 Minuten: Außentemperatur sammeln, Urlaubsende prüfen, Zusammenfassung. */
+    public function Tick()
+    {
+        $outdoor = $this->ReadPropertyInteger('OutdoorID');
+        if ($outdoor > 0 && IPS_VariableExists($outdoor)) {
+            $today = date('Y-m-d');
+            if ($this->ReadAttributeString('DayKey') !== $today) {
+                $this->CloseDay();
+                $this->WriteAttributeString('DayKey', $today);
+            }
+            $this->WriteAttributeFloat('DaySum', $this->ReadAttributeFloat('DaySum') + (float) GetValue($outdoor));
+            $this->WriteAttributeInteger('DayCount', $this->ReadAttributeInteger('DayCount') + 1);
+        }
+
+        if ($this->GetValue('Hausmodus') === HZHelper::HOUSE_URLAUB) {
+            $until = (int) $this->GetValue('UrlaubBis');
+            $preheat = $this->ReadPropertyInteger('VacationPreheatHours') * 3600;
+            if ($until > 0 && time() >= $until - $preheat) {
+                $this->SetValue('Hausmodus', HZHelper::HOUSE_AUTO);
+                $this->SetValue('UrlaubBis', 0);
+                $this->LogMessage('Urlaub beendet, Räume zurück im Automatikbetrieb', KL_NOTIFY);
+                $this->NotifyRooms();
+            }
+        }
+
+        $windows = 0;
+        $overrides = 0;
+        foreach ($this->GetRooms() as $room) {
+            $state = json_decode(HZR_GetState($room), true);
+            if (!is_array($state)) {
+                continue;
+            }
+            $windows += $state['window'] ? 1 : 0;
+            $overrides += $state['override'] ? 1 : 0;
+        }
+        $this->SetValue('FensterOffen', $windows);
+        $this->SetValue('Overrides', $overrides);
+    }
+
+    /** Einstellungen für die Raum-Instanzen als JSON. */
+    public function GetSettings(): string
+    {
+        $house = (int) $this->GetValue('Hausmodus');
+        $effective = $house;
+        if ($this->GetValue('Sommerbetrieb')) {
+            $effective = HZHelper::HOUSE_AUS;
+        } elseif ($house === HZHelper::HOUSE_AUTO && $this->ReadPropertyBoolean('PresenceAutoAway')) {
+            $presence = $this->ReadPropertyInteger('PresenceID');
+            if ($presence > 0 && IPS_VariableExists($presence) && !GetValue($presence)) {
+                $effective = HZHelper::HOUSE_ABWESEND;
+            }
+        }
+        return json_encode([
+            'houseMode'       => $effective,
+            'houseModeSet'    => $house,
+            'summer'          => (bool) $this->GetValue('Sommerbetrieb'),
+            'presenceAway'    => $effective === HZHelper::HOUSE_ABWESEND && $house === HZHelper::HOUSE_AUTO,
+            'boostMinutes'    => $this->ReadPropertyInteger('BoostMinutes'),
+            'overrideMode'    => $this->ReadPropertyInteger('OverrideMode'),
+            'overrideMinutes' => $this->ReadPropertyInteger('OverrideMinutes'),
+            'windowOpen'      => $this->ReadPropertyInteger('WindowDelayOpen'),
+            'windowClose'     => $this->ReadPropertyInteger('WindowDelayClose'),
+            'minTemp'         => $this->ReadPropertyFloat('MinTemp'),
+            'defaults'        => $this->GetDefaultTemps(),
+            'nextHoliday'     => $this->GetValue('NaechsterFeiertag'),
+        ]);
+    }
+
+    /** Name des Feiertags am Tag des Zeitstempels, sonst ''. */
+    public function GetHolidayName(int $Timestamp): string
+    {
+        $year = (int) date('Y', $Timestamp);
+        $list = HZHelper::Holidays($year, $this->ReadPropertyString('Bundesland'), $this->GetExtraHolidays());
+        return $list[date('Y-m-d', $Timestamp)] ?? '';
+    }
+
+    /** Überträgt die Standardtemperaturen auf alle Räume (überschreibt deren Werte). */
+    public function ApplyDefaultsToRooms()
+    {
+        $json = json_encode($this->GetDefaultTemps());
+        foreach ($this->GetRooms() as $room) {
+            HZR_SetModeTemperatures($room, $json);
+        }
+        echo 'Standardtemperaturen auf ' . count($this->GetRooms()) . ' Räume übertragen.';
+    }
+
+    /** Feiertag neu prüfen (Button im Konfigurationsformular). */
+    public function RefreshHoliday()
+    {
+        $this->UpdateHoliday();
+        $this->NotifyRooms();
+        echo 'Heute: ' . ($this->GetValue('FeiertagName') ?: 'kein Feiertag') . ' · Nächster: ' . $this->GetValue('NaechsterFeiertag');
+    }
+
+    public function NotifyRooms()
+    {
+        foreach ($this->GetRooms() as $room) {
+            @HZR_Update($room);
+        }
+    }
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
+        $options = [];
+        foreach (HZHelper::STATES as $code => $name) {
+            $options[] = ['caption' => $name, 'value' => $code];
+        }
+        foreach ($form['elements'] as &$element) {
+            if (($element['type'] ?? '') === 'ExpansionPanel') {
+                foreach ($element['items'] as &$item) {
+                    if (($item['name'] ?? '') === 'Bundesland') {
+                        $item['options'] = $options;
+                    }
+                }
+            }
+        }
+        return json_encode($form);
+    }
+
+    private function GetDefaultTemps(): array
+    {
+        return [
+            1 => $this->ReadPropertyFloat('DefFrost'),
+            2 => $this->ReadPropertyFloat('DefAbwesend'),
+            3 => $this->ReadPropertyFloat('DefEco'),
+            4 => $this->ReadPropertyFloat('DefNacht'),
+            5 => $this->ReadPropertyFloat('DefKomfort'),
+        ];
+    }
+
+    private function GetExtraHolidays(): array
+    {
+        $list = json_decode($this->ReadPropertyString('ExtraHolidays'), true);
+        return is_array($list) ? $list : [];
+    }
+
+    private function GetRooms(): array
+    {
+        $rooms = [];
+        foreach (IPS_GetInstanceListByModuleID(self::ROOM_GUID) as $id) {
+            $central = (int) IPS_GetProperty($id, 'CentralID');
+            if ($central === $this->InstanceID || $central === 0) {
+                $rooms[] = $id;
+            }
+        }
+        return $rooms;
+    }
+
+    private function UpdateHoliday(): void
+    {
+        $name = $this->GetHolidayName(time());
+        $this->SetValue('Feiertag', $name !== '');
+        $this->SetValue('FeiertagName', $name);
+
+        $next = '';
+        for ($d = 1; $d <= 400 && $next === ''; $d++) {
+            $ts = strtotime('+' . $d . ' days', mktime(12, 0, 0));
+            $n = $this->GetHolidayName($ts);
+            if ($n !== '') {
+                $days = ['', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+                $next = $days[(int) date('N', $ts)] . ' ' . date('d.m.', $ts) . ' · ' . $n;
+            }
+        }
+        $this->SetValue('NaechsterFeiertag', $next);
+    }
+
+    private function ScheduleMidnight(): void
+    {
+        $next = mktime(0, 0, 5, (int) date('n'), (int) date('j') + 1);
+        $this->SetTimerInterval('Midnight', max(1, $next - time()) * 1000);
+    }
+
+    /** Schließt den Tagesmittelwert ab und bewertet die Sommerabschaltung. */
+    private function CloseDay(): void
+    {
+        $count = $this->ReadAttributeInteger('DayCount');
+        if ($count > 0) {
+            $mean = $this->ReadAttributeFloat('DaySum') / $count;
+            $means = json_decode($this->ReadAttributeString('DailyMeans'), true) ?: [];
+            $means[] = round($mean, 1);
+            $means = array_slice($means, -14);
+            $this->WriteAttributeString('DailyMeans', json_encode($means));
+            $this->SetValue('AussenMittel', round($mean, 1));
+        }
+        $this->WriteAttributeFloat('DaySum', 0.0);
+        $this->WriteAttributeInteger('DayCount', 0);
+
+        if (!$this->ReadPropertyBoolean('SummerEnabled')) {
+            if ($this->GetValue('Sommerbetrieb')) {
+                $this->SetValue('Sommerbetrieb', false);
+            }
+            return;
+        }
+        $means = json_decode($this->ReadAttributeString('DailyMeans'), true) ?: [];
+        $days = max(1, $this->ReadPropertyInteger('SummerDays'));
+        $threshold = $this->ReadPropertyFloat('SummerThreshold');
+        if (count($means) < $days) {
+            return;
+        }
+        $recent = array_slice($means, -$days);
+        $summer = (bool) $this->GetValue('Sommerbetrieb');
+        if (!$summer && min($recent) >= $threshold) {
+            $this->SetValue('Sommerbetrieb', true);
+            $this->LogMessage('Sommerabschaltung aktiviert', KL_NOTIFY);
+        } elseif ($summer && end($means) < $threshold - 1.0) {
+            $this->SetValue('Sommerbetrieb', false);
+            $this->LogMessage('Sommerabschaltung beendet', KL_NOTIFY);
+        }
+    }
+}
