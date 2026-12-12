@@ -1,7 +1,7 @@
 # Heizungssteuerung für IP-Symcon
 
 Raumweise Heizungssteuerung mit Wandthermostat und beliebig vielen Stellantrieben.
-Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.5.
+Ab IP-Symcon 7.1 (Kachel-Visualisierung mit HTML-SDK). Version 1.6.
 
 Autor: Zerfasm
 
@@ -76,7 +76,8 @@ Thermostat dreht. Das eigene Echo nach einem Schreibvorgang wird dabei nicht als
 ## Anzeige-Schalter
 
 Jeder Raum hat eigene Schalter an/aus, die Variablen im WebFront und in der Kachel ein- und ausblenden:
-Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltungen und Störung.
+Ist-Temperatur, Solltemperatur, Ventilposition, Fensterstatus, Wochenpläne, Nächste Schaltungen, Störung und „Override aktiv bis“.
+„Override aktiv bis“ ist ab Werk ausgeblendet, weil die Handverstellung schon im Status steht. Die Variable arbeitet trotzdem weiter.
 
 Der Sammelschalter **Einstellungen anzeigen** blendet die fünf Modus-Temperaturen **und alle anderen
 Anzeige-Schalter** gemeinsam aus und ein. Nur er bleibt immer sichtbar, damit du jederzeit zurückkommst.
@@ -120,6 +121,7 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 | Version | Änderung |
 | --- | --- |
+| 1.6 | Neuer Anzeige-Schalter „Override aktiv bis“, ab Werk aus. Wird vom Sammelschalter „Einstellungen anzeigen“ mit ausgeblendet. |
 | 1.5 | Neue Zeile „Status“ (Modus und Grund zusammen). „Aktiver Modus“ und „Grund“ bleiben für Skripte erhalten, sind aber ausgeblendet. |
 | 1.4 | Anzeige-Schalter nur noch im Raum (an/aus), Sammelschalter „Einstellungen anzeigen“ blendet Modus-Temperaturen und alle Anzeige-Schalter aus. Zentrale ohne Anzeige-Variablen (werden beim Update entfernt, Raum-Einstellungen aus 1.3 übernommen: „aus“ bleibt aus). Wiederanlauf-Schutz nach Neustart und Ausfall der Zentrale. |
 | 1.3 | Autor auf Zerfasm gesetzt. |

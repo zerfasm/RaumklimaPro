@@ -92,7 +92,7 @@ class HeizungRaum extends IPSModule
         $pos = 60;
         foreach (HZHelper::SHOW_ITEMS as $key => $label) {
             $ident = 'Anzeige_' . $key;
-            $show = true;
+            $show = $key !== 'Override'; // Override steht im Status, daher ab Werk ausgeblendet
             // Version 1.0: Boolean "Show_…" im Raum, übernehmen und entfernen
             if (@IPS_GetObjectIDByIdent('Show_' . $key, $this->InstanceID) !== false) {
                 $show = (bool) $this->GetValue('Show_' . $key);
@@ -991,6 +991,7 @@ class HeizungRaum extends IPSModule
             'Next'    => ['NaechsteSchaltungen'],
             'Temps'   => array_values(HZHelper::TEMP_IDENTS),
             'Stoerung' => ['Stoerung'],
+            'Override' => ['OverrideBis'],
         ];
         $show = $this->GetShowEffective();
         // Sammelschalter "Einstellungen": blendet auch alle anderen Anzeige-Schalter aus

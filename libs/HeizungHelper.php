@@ -71,6 +71,7 @@ if (!class_exists('HZHelper')) {
             'Fenster'  => 'Fensterstatus',
             'Plaene'   => 'Wochenpläne',
             'Next'     => 'Nächste Schaltungen',
+            'Override' => 'Override aktiv bis', // ab Werk aus, steht schon im Status
             'Stoerung' => 'Störung',
             'Temps'    => 'Einstellungen', // Sammelschalter: Modus-Temperaturen und alle anderen Anzeige-Schalter
         ];
