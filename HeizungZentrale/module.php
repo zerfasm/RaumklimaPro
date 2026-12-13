@@ -51,6 +51,12 @@ class HeizungZentrale extends IPSModule
         // Geräte-Erreichbarkeit: Störung, wenn ein Gerät länger nichts meldet (0 = aus)
         $this->RegisterPropertyInteger('DeviceTimeoutMinutes', 120);
 
+        // Push-Nachrichten (ab Werk aus: ohne gewählte Visualisierung wird nichts gesendet)
+        $this->RegisterPropertyInteger('NotifyVisuID', 0);
+        $this->RegisterPropertyBoolean('NotifyFault', true);
+        $this->RegisterPropertyInteger('NotifyWindowMinutes', 30);
+        $this->RegisterPropertyBoolean('NotifyPause', true);
+
         $this->RegisterTimer('PresenceTimer', 0, 'HZZ_PresenceCheck($_IPS[\'TARGET\']);');
 
         $this->SetVisualizationType(1); // Kachel "Hausübersicht"
@@ -260,6 +266,7 @@ class HeizungZentrale extends IPSModule
 
         $windows = 0;
         $overrides = 0;
+        $this->freshStates = true;
         foreach ($this->GetRooms() as $room) {
             $state = $this->RoomState($room);
             if (!is_array($state)) {
@@ -268,9 +275,10 @@ class HeizungZentrale extends IPSModule
             $windows += !empty($state['window']) ? 1 : 0;
             $overrides += !empty($state['override']) ? 1 : 0;
         }
+        $this->freshStates = false;
         $this->SetValue('FensterOffen', $windows);
         $this->SetValue('Overrides', $overrides);
-        $this->UpdateOverview();
+        $this->UpdateOverview(); // nutzt die eben abgefragten Zustände
     }
 
     /** Einstellungen für die Raum-Instanzen als JSON. */
@@ -310,7 +318,66 @@ class HeizungZentrale extends IPSModule
             'deviceTimeout'   => $this->ReadPropertyInteger('DeviceTimeoutMinutes'),
             'design'          => (int) $this->GetValue('Design'),
             'designMobile'    => (int) $this->GetValue('DesignHandy'),
+            'notify'          => [
+                'on'     => $this->NotifyTarget() > 0,
+                'fault'  => $this->ReadPropertyBoolean('NotifyFault'),
+                'window' => $this->ReadPropertyInteger('NotifyWindowMinutes'),
+                'pause'  => $this->ReadPropertyBoolean('NotifyPause'),
+            ],
         ]);
+    }
+
+    // ------------------------------------------------------------------ Push-Nachrichten
+
+    /** Gewählte Visualisierung für Push-Nachrichten oder 0 (= aus). */
+    private function NotifyTarget(): int
+    {
+        $id = $this->ReadPropertyInteger('NotifyVisuID');
+        return ($id > 0 && IPS_InstanceExists($id)) ? $id : 0;
+    }
+
+    /**
+     * Push-Nachricht an alle Geräte der gewählten Visualisierung (Kachel-Visualisierung oder WebFront).
+     * Wird von den Räumen aufgerufen; Antippen öffnet den Raum (falls er in der Visualisierung liegt).
+     */
+    public function Notify(int $RoomID, string $Text): bool
+    {
+        $visu = $this->NotifyTarget();
+        if ($visu === 0) {
+            return false;
+        }
+        $title = $RoomID > 0 && IPS_ObjectExists($RoomID) ? IPS_GetName($RoomID) : 'Heizung';
+        $title = mb_substr($title, 0, 32);
+        $text = mb_substr($Text, 0, 256);
+        $target = $RoomID > 0 ? $RoomID : $this->InstanceID;
+        $module = (string) (IPS_GetInstance($visu)['ModuleInfo']['ModuleName'] ?? '');
+        try {
+            if (stripos($module, 'WebFront') !== false && function_exists('WFC_PushNotification')) {
+                $ok = @WFC_PushNotification($visu, $title, $text, '', $target);
+            } elseif (function_exists('VISU_PostNotification')) {
+                $ok = @VISU_PostNotification($visu, $title, $text, 'Warning', $target);
+            } else {
+                $ok = false;
+            }
+        } catch (\Throwable $e) {
+            $ok = false;
+        }
+        if ($ok === false) {
+            $this->LogMessage('Push-Nachricht konnte nicht gesendet werden (' . $title . ': ' . $text . ')', KL_WARNING);
+            return false;
+        }
+        $this->SendDebug('Push', $title . ': ' . $text, 0);
+        return true;
+    }
+
+    /** Button im Formular. */
+    public function SendTestNotification()
+    {
+        if ($this->NotifyTarget() === 0) {
+            echo 'Bitte zuerst unter „Push-Nachrichten“ eine Visualisierung wählen und übernehmen.';
+            return;
+        }
+        echo $this->Notify(0, 'Testnachricht der Heizungssteuerung') ? 'Testnachricht gesendet.' : 'Senden fehlgeschlagen, siehe Meldungen.';
     }
 
     /** Name des Feiertags am Tag des Zeitstempels, sonst ''. */
@@ -362,7 +429,9 @@ class HeizungZentrale extends IPSModule
     /** Wird von den Räumen aufgerufen, wenn sich ihre Kurzinfo ändert. */
     public function RoomChanged()
     {
+        $this->freshStates = true; // Abgleich jede Minute: alle Räume frisch abfragen
         $this->UpdateOverview();
+        $this->freshStates = false;
     }
 
     /** Ein Raum meldet seinen neuen Zustand gleich mit (er selbst ist während dieses Aufrufs beschäftigt). */
@@ -376,6 +445,7 @@ class HeizungZentrale extends IPSModule
 
     private $callerRoom = 0;
     private $callerState = '';
+    private $freshStates = false; // false: andere Räume aus dem Zwischenspeicher (sie melden Änderungen selbst)
 
     /** Zustand eines Raums: vom meldenden Raum direkt, sonst frisch abgefragt, notfalls der zuletzt bekannte. */
     private function RoomState(int $room): ?array
@@ -385,6 +455,8 @@ class HeizungZentrale extends IPSModule
         $json = '';
         if ($room === $this->callerRoom) {
             $json = $this->callerState;
+        } elseif (!$this->freshStates && isset($cache[(string) $room])) {
+            return $cache[(string) $room]; // bekannt: nicht bei jeder Meldung eines Raums alle anderen abfragen
         } else {
             try {
                 $json = (string) @HZR_GetState($room); // Raum lädt gerade o. Ä.: dann den zuletzt bekannten Zustand nehmen
@@ -440,6 +512,7 @@ class HeizungZentrale extends IPSModule
                 'fault'  => (string) ($state['fault'] ?? ''),
                 'today'  => $state['today'] ?? [],
                 'humidity' => isset($state['humidity']) ? (float) $state['humidity'] : null,
+                'valve'  => (string) ($state['valve'] ?? ''),
                 'op'     => (int) ($state['op'] ?? 0),
                 'next'   => (string) ($state['next'] ?? ''),
                 'windowSince' => (string) ($state['windowSince'] ?? ''),

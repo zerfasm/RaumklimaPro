@@ -54,6 +54,11 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeString('OverviewHash', '');
         $this->RegisterAttributeBoolean('DesignSplit25', false); // Umstellung auf Design je Gerät (2.5) erledigt
         $this->RegisterPropertyBoolean('TileDebug', false);     // Diagnose-Overlay in der Kachel
+        $this->RegisterPropertyBoolean('ArchiveEnabled', true);  // Ist und Soll im Archiv aufzeichnen
+        // Push-Nachrichten: zuletzt gemeldeter Zustand, damit jede Meldung nur einmal kommt
+        $this->RegisterAttributeString('NotifiedFault', 'OK');
+        $this->RegisterAttributeBoolean('NotifiedWindow', false);
+        $this->RegisterAttributeString('NotifiedPause', '');
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -211,6 +216,8 @@ class HeizungRaum extends IPSModule
             $this->SetStatus(102);
         }
 
+        $this->EnsureArchive();
+
         // Wiederanlauf: Sollwert nach jedem Start einmal fest senden, Schonfrist für Rückmeldungen
         $this->WriteAttributeBoolean('ForceWrite', true);
         $this->WriteAttributeInteger('StartTime', time());
@@ -255,6 +262,7 @@ class HeizungRaum extends IPSModule
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
+        $this->settingsMemo = null;
         if ($Message === IPS_KERNELMESSAGE && $Data[0] === KR_READY) {
             $this->ApplyChanges();
             return;
@@ -294,6 +302,7 @@ class HeizungRaum extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        $this->settingsMemo = null;
         switch ($Ident) {
             case 'Betriebsart':
                 $this->SetValue('Betriebsart', (int) $Value);
@@ -359,6 +368,7 @@ class HeizungRaum extends IPSModule
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
+        $this->settingsMemo = null; // Einstellungen der Zentrale einmal je Durchlauf frisch holen
         $this->UpdatePlanLabels();
         $now = time();
         $s = $this->GetSettings();
@@ -457,6 +467,100 @@ class HeizungRaum extends IPSModule
         $this->UpdateHidden();
         $this->UpdateTile();
         $this->NotifyOverview();
+        $this->CheckNotifications($s);
+    }
+
+    // ------------------------------------------------------------------ Push-Nachrichten (über die Zentrale)
+
+    /** Störung, lange offenes Fenster und Funkpause je einmal melden (und wenn sie vorbei sind). */
+    private function CheckNotifications(array $s): void
+    {
+        $n = $s['notify'] ?? [];
+        if (empty($n['on'])) {
+            return;
+        }
+        // Nach dem Start erst 10 min abwarten: Geräte melden sich nach einem Neustart erst nach und nach
+        if (time() - $this->ReadAttributeInteger('StartTime') < 600) {
+            return;
+        }
+        if (!empty($n['fault'])) {
+            $fault = $this->HasFault() ? (string) $this->GetValue('Stoerung') : 'OK';
+            $last = $this->ReadAttributeString('NotifiedFault');
+            if ($fault !== $last) {
+                $text = $fault !== 'OK' ? 'Störung: ' . $fault : 'Störung behoben, alle Geräte melden wieder.';
+                if ($this->SendNotify($text)) {
+                    $this->WriteAttributeString('NotifiedFault', $fault);
+                }
+            }
+        }
+        $minutes = (int) ($n['window'] ?? 0);
+        if ($minutes > 0) {
+            $since = $this->ReadAttributeInteger('WindowSince');
+            $long = (bool) $this->GetValue('Fenster') && $since > 0 && time() - $since >= $minutes * 60;
+            $notified = $this->ReadAttributeBoolean('NotifiedWindow');
+            if ($long && !$notified) {
+                if ($this->SendNotify('Fenster seit ' . date('H:i', $since) . ' offen (' . intdiv(time() - $since, 60) . ' min). Heizung steht auf Frostschutz.')) {
+                    $this->WriteAttributeBoolean('NotifiedWindow', true);
+                }
+            } elseif (!$this->GetValue('Fenster') && $notified) {
+                $this->WriteAttributeBoolean('NotifiedWindow', false); // kein Extra-Hinweis beim Schließen
+            }
+        }
+        if (!empty($n['pause'])) {
+            $pause = (string) $this->GetValue('Funkpause');
+            $last = $this->ReadAttributeString('NotifiedPause');
+            if ($pause !== '' && $last === '') {
+                if ($this->SendNotify('Funkpause: Raum sendet vorübergehend nicht (' . $pause . ').')) {
+                    $this->WriteAttributeString('NotifiedPause', $pause);
+                }
+            } elseif ($pause === '' && $last !== '') {
+                $this->WriteAttributeString('NotifiedPause', ''); // Pause vorbei: still zurücksetzen
+            }
+        }
+    }
+
+    private function SendNotify(string $text): bool
+    {
+        $central = $this->GetCentralID();
+        if ($central === 0 || IPS_GetInstance($central)['InstanceStatus'] !== 102) {
+            return false;
+        }
+        try {
+            @HZZ_Notify($central, $this->InstanceID, $text);
+        } catch (\Throwable $e) {
+        }
+        return true; // einmal versucht reicht (Fehler stehen im Log der Zentrale), sonst käme jede Minute ein neuer Versuch
+    }
+
+    // ------------------------------------------------------------------ Archiv
+
+    /** Ist- und Solltemperatur im Archiv aufzeichnen (nur einschalten, nie ausschalten). */
+    private function EnsureArchive(): void
+    {
+        if (!$this->ReadPropertyBoolean('ArchiveEnabled') || !function_exists('AC_GetLoggingStatus')) {
+            return;
+        }
+        $archives = IPS_GetInstanceListByModuleID('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        if (count($archives) === 0) {
+            return;
+        }
+        $archive = $archives[0];
+        $changed = false;
+        foreach (['Ist', 'Soll'] as $ident) {
+            $id = $this->GetIDForIdent($ident);
+            try {
+                if (!AC_GetLoggingStatus($archive, $id)) {
+                    AC_SetLoggingStatus($archive, $id, true);
+                    AC_SetAggregationType($archive, $id, 0); // Standard (Mittelwerte)
+                    $changed = true;
+                }
+            } catch (\Throwable $e) {
+                $this->LogMessage('Archiv für ' . $ident . ' konnte nicht eingeschaltet werden: ' . $e->getMessage(), KL_WARNING);
+            }
+        }
+        if ($changed) {
+            IPS_ApplyChanges($archive);
+        }
     }
 
     /** Hausübersicht der Zentrale nur bei Änderung der Kurzinfo anstoßen. */
@@ -486,6 +590,7 @@ class HeizungRaum extends IPSModule
 
     public function WindowTimer()
     {
+        $this->settingsMemo = null;
         $this->SetTimerInterval('WindowTimer', 0);
         $raw = $this->ReadWindowRaw();
         if ($raw !== (bool) $this->GetValue('Fenster')) {
@@ -532,6 +637,7 @@ class HeizungRaum extends IPSModule
             'humidity' => ($this->GetHumidityID() > 0 && IPS_VariableExists($this->GetHumidityID())) ? (float) GetValue($this->GetHumidityID()) : null,
             'op'       => (int) $this->GetValue('Betriebsart'),
             'next'     => (string) $this->GetValue('NaechsteSchaltungen'),
+            'valve'    => (string) $this->GetValue('Ventil'),
             'windowSince' => $this->ReadAttributeInteger('WindowSince') > 0 ? date('H:i', $this->ReadAttributeInteger('WindowSince')) : '',
         ]);
     }
@@ -547,6 +653,7 @@ class HeizungRaum extends IPSModule
 
     public function GetVisualizationTile()
     {
+        $this->settingsMemo = null;
         $html = file_get_contents(__DIR__ . '/module.html');
         $state = json_encode($this->BuildTileState());
         return $html . '<script>handleMessage(' . json_encode($state) . ');</script>';
@@ -564,7 +671,21 @@ class HeizungRaum extends IPSModule
         return $list[0] ?? 0;
     }
 
+    /** Einstellungen der Zentrale, je Durchlauf nur einmal abgefragt (vorher bis zu 6 Abfragen pro Minute und Raum). */
+    private $settingsMemo = null;
+    private $settingsMemoTime = 0.0;
+
     private function GetSettings(): array
+    {
+        if ($this->settingsMemo !== null && microtime(true) - $this->settingsMemoTime < 5) {
+            return $this->settingsMemo;
+        }
+        $this->settingsMemo = $this->FetchSettings();
+        $this->settingsMemoTime = microtime(true);
+        return $this->settingsMemo;
+    }
+
+    private function FetchSettings(): array
     {
         $defaults = [
             'houseMode'       => HZHelper::HOUSE_AUTO,

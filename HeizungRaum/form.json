@@ -196,6 +196,11 @@
         },
         {
             "type": "CheckBox",
+            "name": "ArchiveEnabled",
+            "caption": "Verlauf von Ist- und Solltemperatur im Archiv aufzeichnen (für Diagramme; Ausschalten beendet die Aufzeichnung nicht, das geht im Archiv)"
+        },
+        {
+            "type": "CheckBox",
             "name": "TileDebug",
             "caption": "Diagnose in der Kachel anzeigen (nur zur Fehlersuche, zeigt Gerät, Größe und Berührungen)"
         }

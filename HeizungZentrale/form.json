@@ -264,6 +264,39 @@
                     "maximum": 1440
                 }
             ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Push-Nachrichten",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Nachricht aufs Handy, z. B. wenn ein Gerät nicht mehr meldet oder ein Fenster lange offen steht. Ab Werk aus: Erst mit gewählter Visualisierung wird gesendet. Jede Meldung kommt einmal, nicht wiederholt."
+                },
+                {
+                    "type": "SelectInstance",
+                    "name": "NotifyVisuID",
+                    "caption": "Visualisierung (Kachel-Visualisierung oder WebFront; leer = keine Nachrichten)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "NotifyFault",
+                    "caption": "Störung: Gerät meldet nicht mehr (und wenn sie behoben ist)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "NotifyWindowMinutes",
+                    "caption": "Fenster offen länger als (0 = keine Nachricht)",
+                    "suffix": " min",
+                    "minimum": 0,
+                    "maximum": 1440
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "NotifyPause",
+                    "caption": "Funkpause: Raum sendet wegen Duty Cycle vorübergehend nicht"
+                }
+            ]
         }
     ],
     "actions": [
@@ -276,6 +309,11 @@
             "type": "Button",
             "caption": "Feiertagsprüfung jetzt ausführen",
             "onClick": "HZZ_RefreshHoliday($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Testnachricht senden",
+            "onClick": "HZZ_SendTestNotification($id);"
         }
     ],
     "status": []

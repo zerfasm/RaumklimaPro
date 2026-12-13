@@ -161,6 +161,7 @@
             return '<span class="row" style="gap:6px;flex-wrap:wrap"><span class="dot s" style="background:' + c[r.mode] + '"></span><span>' + esc(S.modes[r.mode]) + (r.mode !== 0 ? ' (' + fmt(r.soll) + ')' : '') + '</span>' // aktuelle Temperatur wie bei der nächsten Schaltung
                 + (r.next ? '<span class="muted" style="font-size:12px">' + esc(r.next) + '</span>' : '') + '</span>';
         }
+        function valve(r) { return r.valve && r.valve !== '–' ? esc(r.valve) : '–'; } // mehrere: "3 % / 20 % / 15 %"
         function hum(r) { return r.humidity === null || r.humidity === undefined ? '–' : Math.round(r.humidity) + ' %'; }
         function win(r) { return r.window ? '<span class="warn" style="font-weight:400">offen' + (r.windowSince ? ' seit ' + esc(r.windowSince) : '') + '</span>' : '<span class="muted" style="font-size:13px">zu</span>'; }
         function why(r) { return '<span class="' + (r.fault ? 'warn' : 'muted') + '" style="font-size:13px;font-weight:400">' + esc(r.fault || r.reason) + '</span>'; }
@@ -169,18 +170,19 @@
             S.rooms.forEach(function (r) {
                 h += '<button class="plain sep" style="display:flex;flex-direction:column;gap:3px;padding:8px 0" onclick="openRoom(' + r.id + ')">'
                     + '<span class="row" style="gap:10px;width:100%"><span style="flex:1;font-weight:500">' + esc(r.name) + '</span><span>' + deg(r.ist) + '</span>'
-                    + '<span class="muted" style="font-size:13px">Soll ' + sollOf(r, true) + '</span><span class="muted" style="font-size:13px">' + hum(r) + '</span></span>'
+                    + '<span class="muted" style="font-size:13px">Soll ' + sollOf(r, true) + '</span><span class="muted" style="font-size:13px">' + hum(r) + '</span>'
+                    + (r.valve && r.valve !== '–' ? '<span class="muted" style="font-size:13px">Ventil ' + valve(r) + '</span>' : '') + '</span>'
                     + '<span class="row wrap" style="gap:4px 10px;font-size:12px"><span class="muted" style="font-size:12px">' + esc(opName(r)) + '</span>' + status(r)
                     + (r.window && r.reason.indexOf('Fenster') < 0 ? '<span class="warn" style="font-weight:400">Fenster offen</span>' : '') + why(r) + '</span></button>';
             });
             return h + '</div>';
         }
-        var cols = 'display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,2.8fr) minmax(0,.8fr) minmax(0,1.5fr);gap:8px;align-items:center';
-        h += '<div class="muted" style="' + cols + ';font-size:11px;padding:4px 0"><span>Raum</span><span>Ist</span><span>Soll</span><span>Luftfeuchte</span><span>Betriebsart</span><span>Status</span><span>Fenster</span><span>Grund</span></div>';
+        var cols = 'display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,2.8fr) minmax(0,.8fr) minmax(0,1.5fr);gap:8px;align-items:center';
+        h += '<div class="muted" style="' + cols + ';font-size:11px;padding:4px 0"><span>Raum</span><span>Ist</span><span>Soll</span><span>Luftfeuchte</span><span>Ventil</span><span>Betriebsart</span><span>Status</span><span>Fenster</span><span>Grund</span></div>';
         S.rooms.forEach(function (r) {
             h += '<button class="plain sep" style="' + cols + ';padding:8px 0" onclick="openRoom(' + r.id + ')">'
                 + '<span style="font-weight:500">' + esc(r.name) + (r.fault ? ' <span class="warn">⚠</span>' : '') + '</span><span>' + deg(r.ist) + '</span><span class="muted" style="font-size:13px">' + sollOf(r, true) + '</span>'
-                + '<span class="muted" style="font-size:13px">' + hum(r) + '</span><span>' + esc(opName(r)) + '</span>' + status(r) + win(r) + why(r) + '</button>';
+                + '<span class="muted" style="font-size:13px">' + hum(r) + '</span><span class="muted" style="font-size:13px">' + valve(r) + '</span><span>' + esc(opName(r)) + '</span>' + status(r) + win(r) + why(r) + '</button>';
         });
         return h + '</div>';
     }
