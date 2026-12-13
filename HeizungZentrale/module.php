@@ -99,6 +99,13 @@ class HeizungZentrale extends IPSModule
                 $this->SetValue($ident, 0); // Design wurde entfernt
             }
         }
+        // Hauptschalter für Push-Nachrichten, auch in der App schaltbar (wirkt nur mit gewählter Visualisierung)
+        $isNewPush = @IPS_GetObjectIDByIdent('PushAktiv', $this->InstanceID) === false;
+        $this->RegisterVariableBoolean('PushAktiv', 'Push-Nachrichten', '~Switch', 14);
+        $this->EnableAction('PushAktiv');
+        if ($isNewPush) {
+            $this->SetValue('PushAktiv', true);
+        }
         $isNew = @IPS_GetObjectIDByIdent('AbwesendNach', $this->InstanceID) === false;
         $this->RegisterVariableInteger('AbwesendNach', 'Abwesend nach', 'HZ.Minuten', 11);
         $this->EnableAction('AbwesendNach');
@@ -215,6 +222,10 @@ class HeizungZentrale extends IPSModule
                 $this->SetValue($Ident, (int) $Value);
                 $this->NotifyRooms(); // Räume zeichnen ihre Kachel neu, die Übersicht auch
                 break;
+            case 'PushAktiv':
+                $this->SetValue('PushAktiv', (bool) $Value);
+                $this->NotifyRooms();
+                break;
             case 'AbwesendNach':
                 $this->SetValue('AbwesendNach', max(0, (int) $Value));
                 $this->NotifyRooms();
@@ -319,7 +330,7 @@ class HeizungZentrale extends IPSModule
             'design'          => (int) $this->GetValue('Design'),
             'designMobile'    => (int) $this->GetValue('DesignHandy'),
             'notify'          => [
-                'on'     => $this->NotifyTarget() > 0,
+                'on'     => $this->NotifyTarget() > 0 && (bool) $this->GetValue('PushAktiv'),
                 'fault'  => $this->ReadPropertyBoolean('NotifyFault'),
                 'window' => $this->ReadPropertyInteger('NotifyWindowMinutes'),
                 'pause'  => $this->ReadPropertyBoolean('NotifyPause'),
@@ -343,8 +354,8 @@ class HeizungZentrale extends IPSModule
     public function Notify(int $RoomID, string $Text): bool
     {
         $visu = $this->NotifyTarget();
-        if ($visu === 0) {
-            return false;
+        if ($visu === 0 || ($RoomID > 0 && !$this->GetValue('PushAktiv'))) {
+            return false; // keine Visualisierung gewählt oder per Schalter „Push-Nachrichten“ aus (Testnachricht geht immer)
         }
         $title = $RoomID > 0 && IPS_ObjectExists($RoomID) ? IPS_GetName($RoomID) : 'Heizung';
         $title = mb_substr($title, 0, 32);

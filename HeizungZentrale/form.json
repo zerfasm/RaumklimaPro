@@ -271,7 +271,7 @@
             "items": [
                 {
                     "type": "Label",
-                    "caption": "Nachricht aufs Handy, z. B. wenn ein Gerät nicht mehr meldet oder ein Fenster lange offen steht. Ab Werk aus: Erst mit gewählter Visualisierung wird gesendet. Jede Meldung kommt einmal, nicht wiederholt."
+                    "caption": "Nachricht aufs Handy, z. B. wenn ein Gerät nicht mehr meldet oder ein Fenster lange offen steht. Ab Werk aus: Erst mit gewählter Visualisierung wird gesendet. Jede Meldung kommt einmal, nicht wiederholt. Ein- und ausschalten jederzeit mit dem Schalter „Push-Nachrichten“ der Zentrale (auch in der App)."
                 },
                 {
                     "type": "SelectInstance",
