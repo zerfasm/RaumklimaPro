@@ -163,6 +163,7 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 2.8 | Temperaturen im Wochenplan: Aktionen heißen „Komfort – 21,0 °C“ usw. (Temperaturen des Raums, passen sich bei Änderung automatisch an, nur Beschriftung, kein Funk). In der Kachel stehen Modus und Temperatur in den Plan-Balken, so weit Platz ist. |
 | 2.7 | Hausübersicht, Design Kompakt: Spalten Raum, Ist, Soll, Luftfeuchte, Betriebsart, Status (Modus mit nächstem Schaltpunkt), Fenster, Grund. Auf schmalen Kacheln (Handy) zweizeilig je Raum. |
 | 2.6 | Raum-Konfiguration: Feld „Bewegungsmelder (optional)“ mit kurzer Beschriftung und Erklärung darunter (Komfort wird ohne Bewegung zu Eco, nur in Auto). |
 | 2.5 | ⚙ am Handy neu gebaut statt weiterer Workarounds: normale Klicks ohne Pointer-Tricks, ⚙ schaltet nur noch ein- und aus (kein Neuzeichnen), Zustand übersteht Aktualisierungen und Neuladen. Am Handy ersetzen die Einstellungen den Kachelinhalt (mit „Fertig“), statt unten außerhalb der sichtbaren Kachel zu erscheinen. Raum-Design je Gerät („Design am PC“/„Design am Handy“). Diagnose-Overlay als Schalter in der Raum-Konfiguration. Hausübersicht ebenfalls ohne Pointer-Tricks. |

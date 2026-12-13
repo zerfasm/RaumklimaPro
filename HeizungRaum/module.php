@@ -322,6 +322,7 @@ class HeizungRaum extends IPSModule
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
+        $this->UpdatePlanLabels();
         $now = time();
         $s = $this->GetSettings();
 
@@ -1208,6 +1209,43 @@ class HeizungRaum extends IPSModule
         ], 15);
     }
 
+    /** Name einer Aktion im Wochenplan mit der Temperatur des Raums, z. B. "Komfort – 21,0 °C". */
+    private function ActionLabel(int $mode): string
+    {
+        $ident = HZHelper::TEMP_IDENTS[$mode] ?? '';
+        $vid = $ident !== '' ? @IPS_GetObjectIDByIdent($ident, $this->InstanceID) : false;
+        return HZHelper::MODE_NAMES[$mode] . ($vid !== false ? ' – ' . HZHelper::FormatTemp((float) GetValue($vid)) : '');
+    }
+
+    private function PlanLabelKey(): string
+    {
+        $labels = [];
+        for ($m = HZHelper::MODE_FROST; $m <= HZHelper::MODE_KOMFORT; $m++) {
+            $labels[] = $this->ActionLabel($m);
+        }
+        return implode('|', $labels);
+    }
+
+    /** Aktionsnamen beider Wochenpläne nachziehen, wenn sich eine Modus-Temperatur geändert hat (nur Beschriftung, kein Funk). */
+    private function UpdatePlanLabels(): void
+    {
+        $key = $this->PlanLabelKey();
+        if ($key === $this->GetBuffer('PlanLabels')) {
+            return;
+        }
+        $script = 'HZR_Update(' . $this->InstanceID . ');';
+        foreach (['PlanNormal', 'PlanFeiertag'] as $planIdent) {
+            $id = @IPS_GetObjectIDByIdent($planIdent, $this->InstanceID);
+            if ($id === false) {
+                continue;
+            }
+            for ($m = HZHelper::MODE_FROST; $m <= HZHelper::MODE_KOMFORT; $m++) {
+                IPS_SetEventScheduleAction($id, $m, $this->ActionLabel($m), HZHelper::MODE_COLORS[$m], $script);
+            }
+        }
+        $this->SetBuffer('PlanLabels', $key);
+    }
+
     private function EnsureSchedule(string $ident, string $name, bool $reset, array $groups, int $position): int
     {
         $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
@@ -1226,8 +1264,9 @@ class HeizungRaum extends IPSModule
         // Aktionen bei jedem Start setzen, damit der Aufruf die richtige Instanz trifft
         $script = 'HZR_Update(' . $this->InstanceID . ');';
         for ($m = HZHelper::MODE_FROST; $m <= HZHelper::MODE_KOMFORT; $m++) {
-            IPS_SetEventScheduleAction($id, $m, HZHelper::MODE_NAMES[$m], HZHelper::MODE_COLORS[$m], $script);
+            IPS_SetEventScheduleAction($id, $m, $this->ActionLabel($m), HZHelper::MODE_COLORS[$m], $script);
         }
+        $this->SetBuffer('PlanLabels', $this->PlanLabelKey());
         if ($new) {
             foreach ($groups as [$groupID, $days, $points]) {
                 IPS_SetEventScheduleGroup($id, $groupID, $days);
