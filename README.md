@@ -137,6 +137,7 @@ Unter jedem Raum liegen zwei Wochenplan-Ereignisse: **Wochenplan normal** (Mo–
 und **Wochenplan Feiertag** (ein Tagesprofil). Beide sind in der Visualisierung bearbeitbar.
 Die Feiertage berechnet die Zentrale ohne Internet für das gewählte Bundesland, dazu kommen eigene Tage.
 Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
+In den Plänen zählen nur die Aktionen des Moduls (Frostschutz bis Komfort); selbst angelegte weitere Aktionen werden ignoriert.
 
 ## Annahmen dieser Version
 
@@ -163,6 +164,7 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 3.1 | Fehlerbehebungen: Wochenpläne schalten an den Tagen der Zeitumstellung zur richtigen Uhrzeit (bis 3.0 im März eine Stunde zu spät, im Oktober eine zu früh; betraf auch „Nächste Schaltung“ und das Override-Ende). Von Hand im Wochenplan angelegte fremde Aktionen werden ignoriert statt PHP-Fehler auszulösen. Nach „Wochenpläne zurücksetzen“ werden Planänderungen wieder sofort übernommen. „Boost beenden“ holt ein Homematic-Thermostat sofort zurück (bis 3.0 bis zu 5 min Verzögerung). Sommerabschaltung im Formular ausgeschaltet wirkt sofort, nicht erst um Mitternacht. Tagesmittel der Außentemperatur wird nicht mehr gelegentlich doppelt gezählt. Tagesbalken zeigt auch den Abschnitt vor dem ersten Schaltpunkt. Hausübersicht: Abfragen an noch ladende Räume abgefangen, Kompakt-Liste zeichnet am Handy nicht mehr bei jedem Größenwechsel neu (Antippen ging verloren). |
 | 3.0 | Hausübersicht immer aktuell: Änderungen an den Wochenplänen werden sofort übernommen (nach 2 s, auch Status und nächste Schaltung im Raum), ein Raum gibt seinen neuen Zustand bei jeder Änderung (Betriebsart, Plan, Boost …) direkt an die Zentrale mit, die Zentrale gleicht die Liste zusätzlich jede Minute ab. |
 | 2.9 | Warnung „InstanceInterface is not available“ (Zentrale, ResyncRooms) behoben: Räume, die nach Modul-Update oder Neustart gerade noch laden, werden übersprungen; sie rechnen und senden beim eigenen Start selbst. |
 | 2.8 | Temperaturen im Wochenplan: Aktionen heißen „Komfort – 21,0 °C“ usw. (Temperaturen des Raums, passen sich bei Änderung automatisch an, nur Beschriftung, kein Funk). In der Kachel stehen Modus und Temperatur in den Plan-Balken, so weit Platz ist. |

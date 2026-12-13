@@ -195,18 +195,7 @@ class HeizungRaum extends IPSModule
         foreach ($this->GetSetpointTargets() as $id) {
             $this->RegisterReference($id);
         }
-        // Änderungen an den Wochenplänen sofort übernehmen (Status, nächste Schaltung, Hausübersicht)
-        foreach (['PlanNormal', 'PlanFeiertag'] as $planIdent) {
-            $planID = @IPS_GetObjectIDByIdent($planIdent, $this->InstanceID);
-            if ($planID === false) {
-                continue;
-            }
-            foreach (self::PLAN_MESSAGES as $const) {
-                if (defined($const)) {
-                    $this->RegisterMessage($planID, constant($const));
-                }
-            }
-        }
+        $this->RegisterPlanMessages();
 
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
@@ -240,6 +229,22 @@ class HeizungRaum extends IPSModule
         'EM_CHANGEACTIVE', 'EM_ADDSCHEDULEGROUP', 'EM_REMOVESCHEDULEGROUP', 'EM_CHANGESCHEDULEGROUP',
         'EM_ADDSCHEDULEGROUPPOINT', 'EM_REMOVESCHEDULEGROUPPOINT', 'EM_CHANGESCHEDULEGROUPPOINT',
     ];
+
+    /** Änderungen an den Wochenplänen sofort übernehmen (Status, nächste Schaltung, Hausübersicht). */
+    private function RegisterPlanMessages(): void
+    {
+        foreach (['PlanNormal', 'PlanFeiertag'] as $planIdent) {
+            $planID = @IPS_GetObjectIDByIdent($planIdent, $this->InstanceID);
+            if ($planID === false) {
+                continue;
+            }
+            foreach (self::PLAN_MESSAGES as $const) {
+                if (defined($const)) {
+                    $this->RegisterMessage($planID, constant($const));
+                }
+            }
+        }
+    }
 
     /** Wochenplan wurde bearbeitet: kurz warten (mehrere Änderungen auf einmal), dann neu rechnen. */
     public function PlanChanged()
@@ -535,6 +540,7 @@ class HeizungRaum extends IPSModule
     public function ResetSchedules()
     {
         $this->EnsureSchedules(true);
+        $this->RegisterPlanMessages(); // neue Pläne haben neue IDs: Änderungen daran sonst nicht mehr bemerkt
         $this->Update();
         echo 'Wochenpläne wurden auf Standard zurückgesetzt.';
     }
@@ -1029,6 +1035,8 @@ class HeizungRaum extends IPSModule
         $this->SetValueIfChanged('Boost', false);
         if ($wasOn && $this->HMID() > 0) {
             $this->WriteAttributeBoolean('ForceWrite', true); // MANU_MODE beendet den Boost am Gerät
+            // sofort senden, nicht erst nach der 5-min-Wiederholsperre (Stundenbudget und Duty Cycle gelten weiter)
+            $this->WriteAttributeInteger('LastSendTime', 0);
         }
         if ($timer) {
             $this->SetTimerInterval('BoostTimer', 0);
@@ -1331,6 +1339,9 @@ class HeizungRaum extends IPSModule
                 continue;
             }
             foreach ($group['Points'] as $p) {
+                if (!isset(HZHelper::TEMP_IDENTS[(int) $p['ActionID']])) {
+                    continue; // fremde Aktion (von Hand im Wochenplan angelegt): kein Heizmodus, überspringen
+                }
                 $sec = $p['Start']['Hour'] * 3600 + $p['Start']['Minute'] * 60 + $p['Start']['Second'];
                 $points[$sec] = (int) $p['ActionID'];
             }
@@ -1352,11 +1363,17 @@ class HeizungRaum extends IPSModule
         return ['ident' => 'PlanNormal', 'weekday' => (int) date('N', $ts), 'holiday' => ''];
     }
 
+    /** Sekunden seit Mitternacht laut Uhrzeit (Wochenpläne schalten nach Uhrzeit, auch an Tagen mit 23 oder 25 Stunden). */
+    private static function SecOfDay(int $ts): int
+    {
+        return (int) date('G', $ts) * 3600 + (int) date('i', $ts) * 60 + (int) date('s', $ts);
+    }
+
     private function ModeAt(int $ts): array
     {
         $day = $this->PlanForDay($ts);
         $points = $this->GetPoints($day['ident'], $day['weekday']);
-        $sec = $ts - mktime(0, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts));
+        $sec = self::SecOfDay($ts); // Uhrzeit wie im Wochenplan (auch an Tagen der Zeitumstellung richtig)
         $mode = null;
         foreach ($points as $start => $m) {
             if ($start <= $sec) {
@@ -1365,7 +1382,7 @@ class HeizungRaum extends IPSModule
         }
         if ($mode === null) {
             // Vor dem ersten Schaltpunkt gilt der letzte Modus des Vortags
-            $prev = $this->PlanForDay($ts - 86400);
+            $prev = $this->PlanForDay(mktime(12, 0, 0, (int) date('n', $ts), (int) date('j', $ts) - 1, (int) date('Y', $ts)));
             $prevPoints = $this->GetPoints($prev['ident'], $prev['weekday']);
             $mode = count($prevPoints) > 0 ? end($prevPoints) : HZHelper::MODE_ECO;
         }
@@ -1377,13 +1394,14 @@ class HeizungRaum extends IPSModule
     {
         $candidates = [];
         for ($d = 0; $d <= 2; $d++) {
-            $dayStart = mktime(0, 0, 0, (int) date('n', $now), (int) date('j', $now) + $d, (int) date('Y', $now));
+            [$y, $mo, $dd] = [(int) date('Y', $now), (int) date('n', $now), (int) date('j', $now) + $d];
             if ($d > 0) {
-                $candidates[] = $dayStart;
+                $candidates[] = mktime(0, 0, 0, $mo, $dd, $y);
             }
-            $plan = $this->PlanForDay($dayStart + 43200);
+            $plan = $this->PlanForDay(mktime(12, 0, 0, $mo, $dd, $y));
             foreach (array_keys($this->GetPoints($plan['ident'], $plan['weekday'])) as $sec) {
-                $candidates[] = $dayStart + $sec;
+                // Schaltpunkt als Uhrzeit dieses Tages (nicht Mitternacht + Sekunden: an Tagen der Zeitumstellung 1 h daneben)
+                $candidates[] = mktime(intdiv($sec, 3600), intdiv($sec % 3600, 60), $sec % 60, $mo, $dd, $y);
             }
         }
         sort($candidates);
@@ -1439,7 +1457,7 @@ class HeizungRaum extends IPSModule
     /** Heute nur Uhrzeit, an einem anderen Tag mit Wochentag. */
     private function FormatNextWhen(int $ts): string
     {
-        if ($ts < mktime(0, 0, 0) + 86400) {
+        if ($ts < mktime(0, 0, 0, (int) date('n'), (int) date('j') + 1)) {
             return date('H:i', $ts);
         }
         return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('H:i', $ts);
@@ -1534,11 +1552,15 @@ class HeizungRaum extends IPSModule
         $points = $this->GetPoints($day['ident'], $day['weekday']);
         $segs = [];
         $starts = array_keys($points);
+        if ($starts && $starts[0] > 0) {
+            // vor dem ersten Schaltpunkt gilt noch der Modus vom Vortag (sonst fehlt der Anfang des Balkens)
+            $segs[] = ['f' => 0, 't' => $starts[0], 'm' => $this->ModeAt(mktime(0, 0, 0))['mode']];
+        }
         foreach ($starts as $i => $start) {
             $end = $starts[$i + 1] ?? 86400;
             $segs[] = ['f' => $start, 't' => $end, 'm' => $points[$start]];
         }
-        return ['segs' => $segs, 'now' => intdiv($now - mktime(0, 0, 0), 300) * 300]; // Jetzt-Marke in 5-min-Schritten
+        return ['segs' => $segs, 'now' => intdiv(self::SecOfDay($now), 300) * 300]; // Jetzt-Marke in 5-min-Schritten
     }
 
     private function PlanRows(string $ident): array
@@ -1555,6 +1577,9 @@ class HeizungRaum extends IPSModule
         foreach ($groups as $group) {
             $points = [];
             foreach ($group['Points'] as $p) {
+                if (!isset(HZHelper::TEMP_IDENTS[(int) $p['ActionID']])) {
+                    continue; // fremde Aktion: nicht anzeigen
+                }
                 $points[$p['Start']['Hour'] * 3600 + $p['Start']['Minute'] * 60 + $p['Start']['Second']] = (int) $p['ActionID'];
             }
             if (count($points) === 0) {
@@ -1727,11 +1752,10 @@ class HeizungRaum extends IPSModule
 
     private function FormatWhen(int $ts): string
     {
-        $today = mktime(0, 0, 0);
-        if ($ts < $today + 86400) {
+        if ($ts < mktime(0, 0, 0, (int) date('n'), (int) date('j') + 1)) {
             return date('H:i', $ts);
         }
-        if ($ts < $today + 2 * 86400) {
+        if ($ts < mktime(0, 0, 0, (int) date('n'), (int) date('j') + 2)) {
             return 'morgen ' . date('H:i', $ts);
         }
         return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('H:i', $ts);

@@ -129,6 +129,9 @@ class HeizungZentrale extends IPSModule
             return;
         }
 
+        if (!$this->ReadPropertyBoolean('SummerEnabled') && $this->GetValue('Sommerbetrieb')) {
+            $this->SetValue('Sommerbetrieb', false); // Sommerabschaltung abgeschaltet: sofort, nicht erst um Mitternacht
+        }
         $this->SetTimerInterval('Tick', 5 * 60 * 1000);
         $this->SetTimerInterval('Overview', 60 * 1000);
         $this->ScheduleMidnight();
@@ -218,7 +221,13 @@ class HeizungZentrale extends IPSModule
     /** Täglich kurz nach Mitternacht. */
     public function Midnight()
     {
-        $this->CloseDay();
+        // Tagesmittel nur einmal je Tag abschließen: Lief der 5-min-Takt schon nach Mitternacht, hat er das erledigt
+        // (sonst würde der neue Tag mit nur einem Messwert als eigener Tag gezählt)
+        $today = date('Y-m-d');
+        if ($this->ReadAttributeString('DayKey') !== $today) {
+            $this->CloseDay();
+            $this->WriteAttributeString('DayKey', $today);
+        }
         $this->UpdateHoliday();
         $this->ScheduleMidnight();
         $this->NotifyRooms();
@@ -252,12 +261,12 @@ class HeizungZentrale extends IPSModule
         $windows = 0;
         $overrides = 0;
         foreach ($this->GetRooms() as $room) {
-            $state = json_decode((string) @HZR_GetState($room), true);
+            $state = $this->RoomState($room);
             if (!is_array($state)) {
                 continue;
             }
-            $windows += $state['window'] ? 1 : 0;
-            $overrides += $state['override'] ? 1 : 0;
+            $windows += !empty($state['window']) ? 1 : 0;
+            $overrides += !empty($state['override']) ? 1 : 0;
         }
         $this->SetValue('FensterOffen', $windows);
         $this->SetValue('Overrides', $overrides);
@@ -269,7 +278,8 @@ class HeizungZentrale extends IPSModule
     {
         $house = (int) $this->GetValue('Hausmodus');
         $effective = $house;
-        if ($this->GetValue('Sommerbetrieb')) {
+        $summer = $this->ReadPropertyBoolean('SummerEnabled') && $this->GetValue('Sommerbetrieb');
+        if ($summer) {
             $effective = HZHelper::HOUSE_AUS;
         } elseif ($house === HZHelper::HOUSE_AUTO && $this->ReadPropertyBoolean('PresenceAutoAway')) {
             $presence = $this->ReadPropertyInteger('PresenceID');
@@ -281,7 +291,7 @@ class HeizungZentrale extends IPSModule
         return json_encode([
             'houseMode'       => $effective,
             'houseModeSet'    => $house,
-            'summer'          => (bool) $this->GetValue('Sommerbetrieb'),
+            'summer'          => $summer,
             'presenceAway'    => $effective === HZHelper::HOUSE_ABWESEND && $house === HZHelper::HOUSE_AUTO,
             'boostMinutes'    => $this->ReadPropertyInteger('BoostMinutes'),
             'overrideMode'    => $this->ReadPropertyInteger('OverrideMode'),
@@ -372,7 +382,16 @@ class HeizungZentrale extends IPSModule
     {
         $cache = json_decode((string) $this->GetBuffer('RoomStates'), true);
         $cache = is_array($cache) ? $cache : [];
-        $json = $room === $this->callerRoom ? $this->callerState : (string) @HZR_GetState($room);
+        $json = '';
+        if ($room === $this->callerRoom) {
+            $json = $this->callerState;
+        } else {
+            try {
+                $json = (string) @HZR_GetState($room); // Raum lädt gerade o. Ä.: dann den zuletzt bekannten Zustand nehmen
+            } catch (\Throwable $e) {
+                $json = '';
+            }
+        }
         $state = json_decode($json, true);
         if (is_array($state)) {
             $cache[(string) $room] = $state;
@@ -438,7 +457,7 @@ class HeizungZentrale extends IPSModule
             'name'        => IPS_GetName($this->InstanceID),
             'house'       => $houseNames[$house] ?? 'Auto',
             'presence'    => $presenceText,
-            'summer'      => (bool) $this->GetValue('Sommerbetrieb'),
+            'summer'      => (bool) $settings['summer'],
             'nextHoliday' => (string) $this->GetValue('NaechsterFeiertag'),
             'windows'     => $windows,
             'faults'      => $faults,

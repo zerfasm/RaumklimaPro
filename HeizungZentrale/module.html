@@ -141,11 +141,20 @@
     }
 
     // ---------- 3 Kompakt: Tabelle
-    window.addEventListener('resize', function () { if (S) { render(); } }); // Tabelle bzw. zweizeilig je nach Breite
+    // Tabelle bzw. zweizeilig je nach Breite. Nur neu zeichnen, wenn sich das wirklich ändert: Am Handy feuert
+    // "resize" ständig (Adressleiste, Tastatur), ein Neuzeichnen unter dem Finger verschluckt sonst das Antippen.
+    var lastNarrow = null;
+    function isNarrow() { var r = document.getElementById('root'); return ((r && r.clientWidth) || window.innerWidth) < 640; }
+    window.addEventListener('resize', function () {
+        if (!S || designOf(S) !== 3) { return; }
+        var n = isNarrow();
+        if (n !== lastNarrow) { render(); }
+    });
 
     function ovCompact(c) {
         // Spalten: Raum, Ist, Soll, Luftfeuchte, Betriebsart, Status (mit nächstem Schaltpunkt), Fenster, Grund
-        var narrow = (document.getElementById('root').clientWidth || window.innerWidth) < 640;
+        var narrow = isNarrow();
+        lastNarrow = narrow;
         var h = infoLine(false) + '<div style="display:flex;flex-direction:column;font-size:13px">';
         function opName(r) { return r.op === 0 ? 'Auto' : (S.modes[r.op - 1] || ''); }
         function status(r) {
