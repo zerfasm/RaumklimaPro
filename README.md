@@ -148,10 +148,21 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
   Mariä Himmelfahrt in Teilen Bayerns sind nicht enthalten (bei Bedarf als eigener Feiertag eintragen).
 - Die Störungsüberwachung der Stellantriebe ist standardmäßig aus, weil manche Systeme nur bei Änderung senden.
 
+## Kachel-Designs (ab 2.0)
+
+Beide Kacheln (Raum und Hausübersicht) gibt es in sieben Designs: 0 Standard, 1 Minimal, 2 Rundskala, 3 Kompakt, 4 Farbige Karten, 9 Zwei Spalten, 10 Fokus Soll. Alle Designs können dasselbe: Soll − und +, Boost, Zurück zu Auto, ⚙ mit Betriebsart und Anzeige-Schaltern, Wochenpläne, Protokoll und Temperaturen je Modus. Hell und dunkel kommen aus der Kachel-Visualisierung.
+
+- **Für alle Räume:** Variable „Design der Kacheln“ in der Zentrale. Gilt auch für die Hausübersicht.
+- **Für einen Raum:** Variable „Design der Kachel“ im Raum, oder in der Kachel unter ⚙ → „Design der Kachel“. „wie Zentrale“ übernimmt das Design der Zentrale. Die Variable wird mit „Einstellungen anzeigen“ ein- und ausgeblendet.
+- Umschalten wirkt sofort, ohne Neuladen.
+
+**Ein Design entfernen:** In `libs/HeizungHelper.php` den Eintrag in `HZHelper::DESIGNS` löschen, in `HeizungRaum/module.html` die Funktion `head…` und ihren Eintrag in `HEADS`, in `HeizungZentrale/module.html` die Funktion `ov…` und ihren Eintrag in `OVERVIEWS`. Danach das Modul neu laden. Räume oder Zentrale, die noch auf dem entfernten Design stehen, zeigen automatisch Standard; das Profil wird beim nächsten Laden bereinigt.
+
 ## Änderungen
 
 | Version | Änderung |
 | --- | --- |
+| 2.0 | Umschaltbare Kachel-Designs: Minimal, Rundskala, Kompakt, Farbige Karten, Zwei Spalten und Fokus Soll zusätzlich zu Standard, für Raum-Kachel und Hausübersicht. Auswahl hausweit in der Zentrale („Design der Kacheln“) und je Raum („Design der Kachel“, ab Werk „wie Zentrale“, auch unter ⚙ in der Kachel). Designs sind einzeln entfernbar. |
 | 1.9.1 | Beide Kacheln an die Kachel-Visualisierung angepasst: deren Ränder, Schrift und Farben (Akzent, Text, Fehler) werden genutzt, kein eigener Titel mehr (keine Überlagerung mit Titel und Vergrößern-Symbol), Statuszeile wieder einzeilig, nichts mehr abgeschnitten, „1 Raum“. |
 | 1.9 | Neue Kachel „Hausübersicht“ der Zentrale (alle Räume mit Ist, Soll, farbigem Status, Fenster, Störung; Kacheln oder Liste; Klick öffnet den Raum). Geräte-Erreichbarkeit: „Störung“ ist jetzt Text, z. B. „STA-Essen-Ost nicht erreichbar seit 14:20“ (Zentrale → Geräte-Erreichbarkeit, ab Werk 120 min, 0 = aus), Beginn und Ende im Schaltprotokoll. Anwesenheit: Variable „Abwesend nach“ in der Zentrale (ab Werk 30 min), Rückkehr sofort. „Nächste Schaltung“ steht direkt unter „Status“, vor den Wochenplänen. |
 | 1.8.9 | Wochenpläne hängen wieder allein an „Wochenpläne anzeigen“ (Kopplung an „Einstellungen anzeigen“ aus 1.8.7/1.8.8 zurückgenommen). Schalter „Nächste Schaltungen anzeigen“ heißt jetzt „Nächste Schaltung anzeigen“. |

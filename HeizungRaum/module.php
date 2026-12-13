@@ -94,6 +94,12 @@ class HeizungRaum extends IPSModule
         $this->EnableAction('Boost');
         $this->RegisterVariableInteger('OverrideBis', 'Override aktiv bis', '~UnixTimestamp', 31);
         $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
+        $isNewDesign = @IPS_GetObjectIDByIdent('Design', $this->InstanceID) === false;
+        $this->RegisterVariableInteger('Design', 'Design der Kachel', 'HZ.DesignRaum', 49);
+        $this->EnableAction('Design');
+        if ($isNewDesign) {
+            $this->SetValue('Design', -1); // wie Zentrale
+        }
         $this->EnableAction('FeiertagWieSonntag');
         $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 13);
         $nextID = $this->GetIDForIdent('NaechsteSchaltungen');
@@ -250,6 +256,12 @@ class HeizungRaum extends IPSModule
                 break;
             case 'Soll':
                 $this->StartOverride((float) $Value);
+                break;
+            case 'Design':
+                $v = (int) $Value;
+                if ($v === -1 || array_key_exists($v, HZHelper::DESIGNS)) { // unbekannte Werte ignorieren
+                    $this->SetValue('Design', $v);
+                }
                 break;
             case 'SollStep':
                 $this->StartOverride((float) $this->GetValue('Soll') + (float) $Value);
@@ -460,6 +472,7 @@ class HeizungRaum extends IPSModule
             'soll'     => (float) $this->GetValue('Soll'),
             'reason'   => (string) $this->GetValue('Grund'),
             'fault'    => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
+            'today'    => $this->TodaySegments(),
         ]);
     }
 
@@ -1412,6 +1425,29 @@ class HeizungRaum extends IPSModule
         return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('d.m. H:i', $ts);
     }
 
+    /** Welches Kachel-Design gilt: eigenes oder das der Zentrale. */
+    private function EffectiveDesign(): int
+    {
+        $own = (int) $this->GetValue('Design');
+        $design = $own >= 0 ? $own : (int) ($this->GetSettings()['design'] ?? 0);
+        return array_key_exists($design, HZHelper::DESIGNS) ? $design : 0;
+    }
+
+    /** Heutiger Plan als Abschnitte [von, bis, Modus] in Sekunden und die aktuelle Uhrzeit. */
+    private function TodaySegments(): array
+    {
+        $now = time();
+        $day = $this->PlanForDay($now);
+        $points = $this->GetPoints($day['ident'], $day['weekday']);
+        $segs = [];
+        $starts = array_keys($points);
+        foreach ($starts as $i => $start) {
+            $end = $starts[$i + 1] ?? 86400;
+            $segs[] = ['f' => $start, 't' => $end, 'm' => $points[$start]];
+        }
+        return ['segs' => $segs, 'now' => $now - mktime(0, 0, 0)];
+    }
+
     private function PlanRows(string $ident): array
     {
         $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
@@ -1477,7 +1513,7 @@ class HeizungRaum extends IPSModule
             'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
             'Next'    => ['NaechsteSchaltungen'],
             'Protokoll' => ['Protokoll'],
-            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag']),
+            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag', 'Design']),
             'Stoerung' => ['Stoerung'],
             'Funkpause' => ['Funkpause'],
             'Override' => ['OverrideBis'],
@@ -1558,6 +1594,11 @@ class HeizungRaum extends IPSModule
             'nextHoliday' => (string) $settings['nextHoliday'],
             'fault'       => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
             'log'         => $this->LogEntries(),
+            'design'      => $this->EffectiveDesign(),
+            'designs'     => HZHelper::DESIGNS,
+            'designSet'   => (int) $this->GetValue('Design'),
+            'today'       => $this->TodaySegments(),
+            'nextShort'   => (string) $this->GetValue('NaechsteSchaltungen'),
         ];
     }
 

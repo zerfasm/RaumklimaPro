@@ -78,6 +78,20 @@ if (!class_exists('HZHelper')) {
             'Temps'    => 'Einstellungen', // Sammelschalter: Modus-Temperaturen und alle anderen Anzeige-Schalter
         ];
 
+        /**
+         * Kachel-Designs (Raumkachel und Hausübersicht). Ein Design entfernen: Eintrag hier löschen
+         * und die Funktion mit derselben Nummer in HeizungRaum/module.html und HeizungZentrale/module.html.
+         */
+        public const DESIGNS = [
+            0  => 'Standard',
+            1  => 'Minimal',
+            2  => 'Rundskala',
+            3  => 'Kompakt',
+            4  => 'Farbige Karten',
+            9  => 'Zwei Spalten',
+            10 => 'Fokus Soll',
+        ];
+
         public const STATES = [
             ''   => 'Nur bundesweite Feiertage',
             'BW' => 'Baden-Württemberg',
@@ -132,6 +146,8 @@ if (!class_exists('HZHelper')) {
                 // Profil aus Version 1.1 bis 1.3, wird nicht mehr gebraucht
                 @IPS_DeleteVariableProfile('HZ.Anzeige');
             }
+            self::DesignProfile('HZ.Design', false);
+            self::DesignProfile('HZ.DesignRaum', true);
             if (!IPS_VariableProfileExists('HZ.Minuten')) {
                 IPS_CreateVariableProfile('HZ.Minuten', 1);
                 IPS_SetVariableProfileIcon('HZ.Minuten', 'Clock');
@@ -149,6 +165,25 @@ if (!class_exists('HZHelper')) {
         }
 
         /** Ostersonntag (Gauß/Meeus, gregorianisch), unabhängig von der Calendar-Erweiterung. */
+        /** Profil der Design-Auswahl, Einträge immer passend zu DESIGNS (auch nach dem Entfernen eines Designs). */
+        private static function DesignProfile(string $name, bool $withCentral): void
+        {
+            if (!IPS_VariableProfileExists($name)) {
+                IPS_CreateVariableProfile($name, 1);
+                IPS_SetVariableProfileIcon($name, 'Paintbrush');
+            }
+            $wanted = $withCentral ? [-1 => 'wie Zentrale'] + self::DESIGNS : self::DESIGNS;
+            $profile = IPS_GetVariableProfile($name);
+            foreach ($profile['Associations'] ?? [] as $a) {
+                if (!array_key_exists((int) $a['Value'], $wanted)) {
+                    IPS_SetVariableProfileAssociation($name, $a['Value'], '', '', -1);
+                }
+            }
+            foreach ($wanted as $value => $label) {
+                IPS_SetVariableProfileAssociation($name, $value, $label, '', -1);
+            }
+        }
+
         public static function EasterSunday(int $year): int
         {
             $a = $year % 19;

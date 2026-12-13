@@ -82,6 +82,8 @@ class HeizungZentrale extends IPSModule
         $this->RegisterVariableFloat('AussenMittel', 'Außentemperatur Tagesmittel (gestern)', '~Temperature', 41);
         $this->RegisterVariableInteger('FensterOffen', 'Räume mit offenem Fenster', '', 50);
         $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
+        $this->RegisterVariableInteger('Design', 'Design der Kacheln', 'HZ.Design', 12);
+        $this->EnableAction('Design');
         $isNew = @IPS_GetObjectIDByIdent('AbwesendNach', $this->InstanceID) === false;
         $this->RegisterVariableInteger('AbwesendNach', 'Abwesend nach', 'HZ.Minuten', 11);
         $this->EnableAction('AbwesendNach');
@@ -181,6 +183,13 @@ class HeizungZentrale extends IPSModule
                 }
                 $this->NotifyRooms();
                 break;
+            case 'Design':
+                if (!array_key_exists((int) $Value, HZHelper::DESIGNS)) { // unbekannte Werte ignorieren
+                    break;
+                }
+                $this->SetValue('Design', (int) $Value);
+                $this->NotifyRooms(); // Räume zeichnen ihre Kachel neu, die Übersicht auch
+                break;
             case 'AbwesendNach':
                 $this->SetValue('AbwesendNach', max(0, (int) $Value));
                 $this->NotifyRooms();
@@ -273,6 +282,7 @@ class HeizungZentrale extends IPSModule
             'dutyCycle'       => $this->ReadDutyCycle(),
             'dutyCycleLimit'  => $this->ReadPropertyInteger('DutyCycleLimit'),
             'deviceTimeout'   => $this->ReadPropertyInteger('DeviceTimeoutMinutes'),
+            'design'          => (int) $this->GetValue('Design'),
         ]);
     }
 
@@ -360,6 +370,7 @@ class HeizungZentrale extends IPSModule
                 'reason' => (string) ($state['reason'] ?? ''),
                 'window' => !empty($state['window']),
                 'fault'  => (string) ($state['fault'] ?? ''),
+                'today'  => $state['today'] ?? [],
             ];
         }
         usort($rooms, function ($a, $b) {
@@ -384,6 +395,7 @@ class HeizungZentrale extends IPSModule
                 return sprintf('#%06X', $c);
             }, HZHelper::MODE_COLORS),
             'effective'   => $houseNames[(int) $settings['houseMode']] ?? 'Auto',
+            'design'      => array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS) ? (int) $this->GetValue('Design') : 0,
         ];
     }
 
