@@ -58,6 +58,7 @@ class HeizungRaum extends IPSModule
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
         $this->RegisterTimer('BoostTimer', 0, 'HZR_EndBoost($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('PlanChanged', 0, 'HZR_PlanChanged($_IPS[\'TARGET\']);');
 
         $this->SetVisualizationType(1);
     }
@@ -194,6 +195,18 @@ class HeizungRaum extends IPSModule
         foreach ($this->GetSetpointTargets() as $id) {
             $this->RegisterReference($id);
         }
+        // Änderungen an den Wochenplänen sofort übernehmen (Status, nächste Schaltung, Hausübersicht)
+        foreach (['PlanNormal', 'PlanFeiertag'] as $planIdent) {
+            $planID = @IPS_GetObjectIDByIdent($planIdent, $this->InstanceID);
+            if ($planID === false) {
+                continue;
+            }
+            foreach (self::PLAN_MESSAGES as $const) {
+                if (defined($const)) {
+                    $this->RegisterMessage($planID, constant($const));
+                }
+            }
+        }
 
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
@@ -222,11 +235,30 @@ class HeizungRaum extends IPSModule
         $this->Update();
     }
 
+    /** Nachrichten eines Wochenplans, nach denen neu gerechnet wird (Aktionsnamen bewusst nicht, die setzt das Modul selbst). */
+    private const PLAN_MESSAGES = [
+        'EM_CHANGEACTIVE', 'EM_ADDSCHEDULEGROUP', 'EM_REMOVESCHEDULEGROUP', 'EM_CHANGESCHEDULEGROUP',
+        'EM_ADDSCHEDULEGROUPPOINT', 'EM_REMOVESCHEDULEGROUPPOINT', 'EM_CHANGESCHEDULEGROUPPOINT',
+    ];
+
+    /** Wochenplan wurde bearbeitet: kurz warten (mehrere Änderungen auf einmal), dann neu rechnen. */
+    public function PlanChanged()
+    {
+        $this->SetTimerInterval('PlanChanged', 0);
+        $this->Update();
+    }
+
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
         if ($Message === IPS_KERNELMESSAGE && $Data[0] === KR_READY) {
             $this->ApplyChanges();
             return;
+        }
+        foreach (self::PLAN_MESSAGES as $const) {
+            if (defined($const) && $Message === constant($const)) {
+                $this->SetTimerInterval('PlanChanged', 2000);
+                return;
+            }
         }
         if ($Message !== VM_UPDATE) {
             return;
@@ -425,15 +457,16 @@ class HeizungRaum extends IPSModule
     /** Hausübersicht der Zentrale nur bei Änderung der Kurzinfo anstoßen. */
     private function NotifyOverview(): void
     {
-        $hash = md5($this->GetState());
+        $state = $this->GetState();
+        $hash = md5($state);
         if ($hash === $this->ReadAttributeString('OverviewHash')) {
             return;
         }
-        $this->WriteAttributeString('OverviewHash', $hash);
         $central = $this->GetCentralID();
         if ($central > 0 && IPS_GetInstance($central)['InstanceStatus'] === 102) {
             try {
-                @HZZ_RoomChanged($central);
+                @HZZ_RoomStateChanged($central, $this->InstanceID, $state); // Zustand gleich mitgeben
+                $this->WriteAttributeString('OverviewHash', $hash); // erst merken, wenn die Zentrale es erhalten hat
             } catch (\Throwable $e) {
             }
         }

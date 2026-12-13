@@ -63,6 +63,7 @@ class HeizungZentrale extends IPSModule
         $this->RegisterTimer('Midnight', 0, 'HZZ_Midnight($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Tick', 0, 'HZZ_Tick($_IPS[\'TARGET\']);');
         $this->RegisterTimer('ResyncRooms', 0, 'HZZ_ResyncRooms($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('Overview', 0, 'HZZ_RoomChanged($_IPS[\'TARGET\']);'); // Hausübersicht jede Minute abgleichen
     }
 
     public function ApplyChanges()
@@ -129,6 +130,7 @@ class HeizungZentrale extends IPSModule
         }
 
         $this->SetTimerInterval('Tick', 5 * 60 * 1000);
+        $this->SetTimerInterval('Overview', 60 * 1000);
         $this->ScheduleMidnight();
         $this->UpdateHoliday();
         $this->SetStatus(102);
@@ -353,6 +355,33 @@ class HeizungZentrale extends IPSModule
         $this->UpdateOverview();
     }
 
+    /** Ein Raum meldet seinen neuen Zustand gleich mit (er selbst ist während dieses Aufrufs beschäftigt). */
+    public function RoomStateChanged(int $RoomID, string $State)
+    {
+        $this->callerRoom = $RoomID;
+        $this->callerState = $State;
+        $this->UpdateOverview();
+        $this->callerRoom = 0;
+    }
+
+    private $callerRoom = 0;
+    private $callerState = '';
+
+    /** Zustand eines Raums: vom meldenden Raum direkt, sonst frisch abgefragt, notfalls der zuletzt bekannte. */
+    private function RoomState(int $room): ?array
+    {
+        $cache = json_decode((string) $this->GetBuffer('RoomStates'), true);
+        $cache = is_array($cache) ? $cache : [];
+        $json = $room === $this->callerRoom ? $this->callerState : (string) @HZR_GetState($room);
+        $state = json_decode($json, true);
+        if (is_array($state)) {
+            $cache[(string) $room] = $state;
+            $this->SetBuffer('RoomStates', json_encode($cache));
+            return $state;
+        }
+        return $cache[(string) $room] ?? null;
+    }
+
     public function GetVisualizationTile()
     {
         $html = file_get_contents(__DIR__ . '/module.html');
@@ -375,7 +404,7 @@ class HeizungZentrale extends IPSModule
         $windows = 0;
         $faults = 0;
         foreach ($this->GetRooms() as $room) {
-            $state = json_decode((string) @HZR_GetState($room), true);
+            $state = $this->RoomState($room);
             if (!is_array($state)) {
                 continue;
             }
