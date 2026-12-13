@@ -152,8 +152,8 @@ Mit **Feiertag wie Sonntag** gilt an Feiertagen der Sonntag des Normalplans.
 
 Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 Rundskala, 3 Kompakt, 4 Farbige Karten, 9 Zwei Spalten. (Minimal und Fokus Soll wurden in 2.1 wieder entfernt.) Alle Designs können dasselbe: Soll − und +, Boost, Zurück zu Auto, ⚙ mit Betriebsart und Anzeige-Schaltern, Wochenpläne, Protokoll und Temperaturen je Modus. Hell und dunkel kommen aus der Kachel-Visualisierung.
 
-- **Für alle Räume:** Variable „Design der Kacheln“ in der Zentrale. Gilt auch für die Hausübersicht.
-- **Für einen Raum:** Variable „Design der Kachel“ im Raum, oder in der Kachel unter ⚙ → „Design der Kachel“. „wie Zentrale“ übernimmt das Design der Zentrale. Die Variable wird mit „Einstellungen anzeigen“ ein- und ausgeblendet.
+- **Für alle Räume:** Variablen „Design am PC“ und „Design am Handy“ in der Zentrale (ab Werk beide Standard). Gilt auch für die Hausübersicht. Die Kachel erkennt das Gerät selbst: Handy = Touch-Bedienung und Bildschirm unter 600 Pixel an der kurzen Seite; Tablets zählen als PC.
+- **Für einen Raum:** Variable „Design der Kachel“ im Raum, oder in der Kachel unter ⚙ → „Design der Kachel“. „wie Zentrale“ übernimmt je nach Gerät das PC- oder Handy-Design der Zentrale, ein fest gewähltes Design gilt für beide Geräte. Die Variable wird mit „Einstellungen anzeigen“ ein- und ausgeblendet.
 - Umschalten wirkt sofort, ohne Neuladen.
 
 **Ein Design entfernen:** In `libs/HeizungHelper.php` den Eintrag in `HZHelper::DESIGNS` löschen, in `HeizungRaum/module.html` die Funktion `head…` und ihren Eintrag in `HEADS`, in `HeizungZentrale/module.html` die Funktion `ov…` und ihren Eintrag in `OVERVIEWS`. Danach das Modul neu laden. Räume, die noch auf dem entfernten Design stehen, gehen auf „wie Zentrale“, die Zentrale auf Standard; das Profil wird beim nächsten Laden bereinigt.
@@ -162,6 +162,8 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 2.3 | Getrennte Designs für PC und Handy: Zentrale-Variablen „Design am PC“ (bisher „Design der Kacheln“) und „Design am Handy“, beide ab Werk Standard. |
+| 2.2 | Bedienung am Handy: Tasten lösen schon beim Loslassen des Fingers aus (die Symcon-App verzögert Klicks in Kacheln), während der Finger liegt wird die Kachel nicht neu gezeichnet, und die Module senden nur noch geänderte Kachel-Daten (vorher bei jeder Sensor-Meldung). |
 | 2.1 | Designs Minimal und Fokus Soll entfernt (Räume darauf gehen auf „wie Zentrale“, die Zentrale auf Standard). Einstellungen (⚙) öffnen schneller: Sie erscheinen direkt unter dem Kopf der Kachel statt ganz unten unter Plänen und Protokoll, die Kachel springt dorthin, das Antippen reagiert am Handy ohne Verzögerung, und unveränderte Updates zeichnen die Kachel nicht mehr neu. Schaltprotokoll bricht auf schmalen Kacheln sauber um. |
 | 2.0 | Umschaltbare Kachel-Designs: Minimal, Rundskala, Kompakt, Farbige Karten, Zwei Spalten und Fokus Soll zusätzlich zu Standard, für Raum-Kachel und Hausübersicht. Auswahl hausweit in der Zentrale („Design der Kacheln“) und je Raum („Design der Kachel“, ab Werk „wie Zentrale“, auch unter ⚙ in der Kachel). Designs sind einzeln entfernbar. |
 | 1.9.1 | Beide Kacheln an die Kachel-Visualisierung angepasst: deren Ränder, Schrift und Farben (Akzent, Text, Fehler) werden genutzt, kein eigener Titel mehr (keine Überlagerung mit Titel und Vergrößern-Symbol), Statuszeile wieder einzeilig, nichts mehr abgeschnitten, „1 Raum“. |

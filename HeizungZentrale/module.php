@@ -82,10 +82,15 @@ class HeizungZentrale extends IPSModule
         $this->RegisterVariableFloat('AussenMittel', 'Außentemperatur Tagesmittel (gestern)', '~Temperature', 41);
         $this->RegisterVariableInteger('FensterOffen', 'Räume mit offenem Fenster', '', 50);
         $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
-        $this->RegisterVariableInteger('Design', 'Design der Kacheln', 'HZ.Design', 12);
-        $this->EnableAction('Design');
-        if (!array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS)) {
-            $this->SetValue('Design', 0); // Design wurde entfernt
+        // Kachel-Design getrennt für PC und Handy (Ident "Design" bleibt für den PC, wie bis 2.2)
+        $this->RegisterVariableInteger('Design', 'Design am PC', 'HZ.Design', 12);
+        IPS_SetName($this->GetIDForIdent('Design'), 'Design am PC'); // bis 2.2 "Design der Kacheln"
+        $this->RegisterVariableInteger('DesignHandy', 'Design am Handy', 'HZ.Design', 13);
+        foreach (['Design', 'DesignHandy'] as $ident) {
+            $this->EnableAction($ident);
+            if (!array_key_exists((int) $this->GetValue($ident), HZHelper::DESIGNS)) {
+                $this->SetValue($ident, 0); // Design wurde entfernt
+            }
         }
         $isNew = @IPS_GetObjectIDByIdent('AbwesendNach', $this->InstanceID) === false;
         $this->RegisterVariableInteger('AbwesendNach', 'Abwesend nach', 'HZ.Minuten', 11);
@@ -187,10 +192,11 @@ class HeizungZentrale extends IPSModule
                 $this->NotifyRooms();
                 break;
             case 'Design':
+            case 'DesignHandy':
                 if (!array_key_exists((int) $Value, HZHelper::DESIGNS)) { // unbekannte Werte ignorieren
                     break;
                 }
-                $this->SetValue('Design', (int) $Value);
+                $this->SetValue($Ident, (int) $Value);
                 $this->NotifyRooms(); // Räume zeichnen ihre Kachel neu, die Übersicht auch
                 break;
             case 'AbwesendNach':
@@ -286,6 +292,7 @@ class HeizungZentrale extends IPSModule
             'dutyCycleLimit'  => $this->ReadPropertyInteger('DutyCycleLimit'),
             'deviceTimeout'   => $this->ReadPropertyInteger('DeviceTimeoutMinutes'),
             'design'          => (int) $this->GetValue('Design'),
+            'designMobile'    => (int) $this->GetValue('DesignHandy'),
         ]);
     }
 
@@ -349,7 +356,12 @@ class HeizungZentrale extends IPSModule
 
     private function UpdateOverview(): void
     {
-        $this->UpdateVisualizationValue(json_encode($this->BuildOverview()));
+        $json = json_encode($this->BuildOverview());
+        if ($json === $this->GetBuffer('LastTile')) {
+            return; // unverändert: nichts an die Kacheln senden
+        }
+        $this->SetBuffer('LastTile', $json);
+        $this->UpdateVisualizationValue($json);
     }
 
     private function BuildOverview(): array
@@ -399,6 +411,7 @@ class HeizungZentrale extends IPSModule
             }, HZHelper::MODE_COLORS),
             'effective'   => $houseNames[(int) $settings['houseMode']] ?? 'Auto',
             'design'      => array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS) ? (int) $this->GetValue('Design') : 0,
+            'designMobile' => array_key_exists((int) $this->GetValue('DesignHandy'), HZHelper::DESIGNS) ? (int) $this->GetValue('DesignHandy') : 0,
         ];
     }
 

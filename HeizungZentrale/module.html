@@ -36,13 +36,48 @@
     var S = null;
     var ui = { list: false };
 
+    // PC oder Handy? Handy = Touch-Bedienung und kleiner Bildschirm (Tablets zählen als PC)
+    var IS_MOBILE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+    function designOf(state) { return IS_MOBILE && state.designMobile !== undefined ? state.designMobile : state.design; }
+
     function fmt(v) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + ' °C'; }
     function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+    var lastMessage = '';
     function handleMessage(message) {
-        S = typeof message === 'string' ? JSON.parse(message) : message;
-        render();
+        var text = typeof message === 'string' ? message : JSON.stringify(message);
+        if (text === lastMessage) { return; } // unverändert: nicht neu zeichnen
+        lastMessage = text;
+        S = JSON.parse(text);
+        if (!deferRender()) { render(); }
     }
+
+    // ================================================================== Bedienung am Handy
+    // Die Symcon-App wartet bei Klicks in Kacheln oft, ob ein Wischen oder langes Drücken daraus wird,
+    // und eingehende Aktualisierungen ersetzen den Inhalt eventuell genau unter dem Finger.
+    // Deshalb: Tasten lösen schon beim Loslassen aus (pointerup), der folgende Klick wird verschluckt,
+    // und solange der Finger liegt, wird nicht neu gezeichnet.
+    var tap = { btn: null, x: 0, y: 0, until: 0, pending: false };
+    function deferRender() { if (tap.btn) { tap.pending = true; return true; } return false; }
+    function flushRender() { if (tap.pending) { tap.pending = false; render(); } }
+    document.addEventListener('pointerdown', function (e) {
+        var b = e.target.closest ? e.target.closest('button') : null;
+        tap.btn = b; tap.x = e.clientX; tap.y = e.clientY;
+    }, true);
+    document.addEventListener('pointerup', function (e) {
+        var b = tap.btn;
+        tap.btn = null;
+        if (b && b.onclick && e.button === 0 && Math.abs(e.clientX - tap.x) < 12 && Math.abs(e.clientY - tap.y) < 12) {
+            tap.until = Date.now() + 800;
+            b.onclick.call(b, e);
+        }
+        flushRender();
+    }, true);
+    document.addEventListener('pointercancel', function () { tap.btn = null; flushRender(); }, true);
+    document.addEventListener('click', function (e) {
+        if (Date.now() < tap.until) { e.stopPropagation(); e.preventDefault(); tap.until = 0; } // schon ausgelöst
+    }, true);
+
 
     function setList(v) { ui.list = v; render(); }
     function openRoom(id) { if (typeof openObject === 'function') { openObject(id); } }
@@ -170,7 +205,7 @@
 
     function render() {
         if (!S) { return; }
-        var h = (OVERVIEWS[S.design] || ovStandard)(S.colors);
+        var h = (OVERVIEWS[designOf(S)] || ovStandard)(S.colors);
         if (!S.rooms.length) { h += '<div class="muted">Noch keine Räume angelegt.</div>'; }
         document.getElementById('root').innerHTML = h;
     }

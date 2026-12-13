@@ -1425,11 +1425,11 @@ class HeizungRaum extends IPSModule
         return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('d.m. H:i', $ts);
     }
 
-    /** Welches Kachel-Design gilt: eigenes oder das der Zentrale. */
-    private function EffectiveDesign(): int
+    /** Welches Kachel-Design gilt: eigenes (für PC und Handy) oder das der Zentrale für das jeweilige Gerät. */
+    private function EffectiveDesign(bool $mobile = false): int
     {
         $own = (int) $this->GetValue('Design');
-        $design = $own >= 0 ? $own : (int) ($this->GetSettings()['design'] ?? 0);
+        $design = $own >= 0 ? $own : (int) ($this->GetSettings()[$mobile ? 'designMobile' : 'design'] ?? 0);
         return array_key_exists($design, HZHelper::DESIGNS) ? $design : 0;
     }
 
@@ -1445,7 +1445,7 @@ class HeizungRaum extends IPSModule
             $end = $starts[$i + 1] ?? 86400;
             $segs[] = ['f' => $start, 't' => $end, 'm' => $points[$start]];
         }
-        return ['segs' => $segs, 'now' => $now - mktime(0, 0, 0)];
+        return ['segs' => $segs, 'now' => intdiv($now - mktime(0, 0, 0), 300) * 300]; // Jetzt-Marke in 5-min-Schritten
     }
 
     private function PlanRows(string $ident): array
@@ -1594,7 +1594,8 @@ class HeizungRaum extends IPSModule
             'nextHoliday' => (string) $settings['nextHoliday'],
             'fault'       => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
             'log'         => $this->LogEntries(),
-            'design'      => $this->EffectiveDesign(),
+            'design'      => $this->EffectiveDesign(false),
+            'designMobile' => $this->EffectiveDesign(true),
             'designs'     => HZHelper::DESIGNS,
             'designSet'   => (int) $this->GetValue('Design'),
             'today'       => $this->TodaySegments(),
@@ -1604,7 +1605,12 @@ class HeizungRaum extends IPSModule
 
     private function UpdateTile(): void
     {
-        $this->UpdateVisualizationValue(json_encode($this->BuildTileState()));
+        $json = json_encode($this->BuildTileState());
+        if ($json === $this->GetBuffer('LastTile')) {
+            return; // unverändert: nichts an die Kacheln senden
+        }
+        $this->SetBuffer('LastTile', $json);
+        $this->UpdateVisualizationValue($json);
     }
 
     // ------------------------------------------------------------------ Hilfsfunktionen
