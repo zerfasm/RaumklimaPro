@@ -178,12 +178,16 @@
                 {
                     "type": "SelectVariable",
                     "name": "PresenceID",
-                    "caption": "Präsenz- oder Bewegungsmelder im Raum (optional, Boolean)"
+                    "caption": "Bewegungsmelder (optional)"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Spart Energie, wenn der Raum leer ist: Steht laut Wochenplan Komfort an und meldet der Melder so lange keine Bewegung wie unten eingestellt, heizt der Raum nur auf Eco. Bei der nächsten Bewegung sofort wieder Komfort. Gilt nur in Betriebsart Auto. Erwartet eine Ja/Nein-Variable (Bewegung oder Präsenz). Kein(e) = Funktion aus."
                 },
                 {
                     "type": "NumberSpinner",
                     "name": "PresenceMinutes",
-                    "caption": "Komfort auf Eco senken nach Minuten ohne Bewegung",
+                    "caption": "Auf Eco nach (ohne Bewegung)",
                     "suffix": " min",
                     "minimum": 5,
                     "maximum": 240

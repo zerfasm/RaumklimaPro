@@ -490,6 +490,10 @@ class HeizungRaum extends IPSModule
             'reason'   => (string) $this->GetValue('Grund'),
             'fault'    => $this->HasFault() ? (string) $this->GetValue('Stoerung') : '',
             'today'    => $this->TodaySegments(),
+            'humidity' => ($this->GetHumidityID() > 0 && IPS_VariableExists($this->GetHumidityID())) ? (float) GetValue($this->GetHumidityID()) : null,
+            'op'       => (int) $this->GetValue('Betriebsart'),
+            'next'     => (string) $this->GetValue('NaechsteSchaltungen'),
+            'windowSince' => $this->ReadAttributeInteger('WindowSince') > 0 ? date('H:i', $this->ReadAttributeInteger('WindowSince')) : '',
         ]);
     }
 

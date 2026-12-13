@@ -386,6 +386,10 @@ class HeizungZentrale extends IPSModule
                 'window' => !empty($state['window']),
                 'fault'  => (string) ($state['fault'] ?? ''),
                 'today'  => $state['today'] ?? [],
+                'humidity' => isset($state['humidity']) ? (float) $state['humidity'] : null,
+                'op'     => (int) ($state['op'] ?? 0),
+                'next'   => (string) ($state['next'] ?? ''),
+                'windowSince' => (string) ($state['windowSince'] ?? ''),
             ];
         }
         usort($rooms, function ($a, $b) {

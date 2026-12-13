@@ -163,6 +163,8 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 2.7 | Hausübersicht, Design Kompakt: Spalten Raum, Ist, Soll, Luftfeuchte, Betriebsart, Status (Modus mit nächstem Schaltpunkt), Fenster, Grund. Auf schmalen Kacheln (Handy) zweizeilig je Raum. |
+| 2.6 | Raum-Konfiguration: Feld „Bewegungsmelder (optional)“ mit kurzer Beschriftung und Erklärung darunter (Komfort wird ohne Bewegung zu Eco, nur in Auto). |
 | 2.5 | ⚙ am Handy neu gebaut statt weiterer Workarounds: normale Klicks ohne Pointer-Tricks, ⚙ schaltet nur noch ein- und aus (kein Neuzeichnen), Zustand übersteht Aktualisierungen und Neuladen. Am Handy ersetzen die Einstellungen den Kachelinhalt (mit „Fertig“), statt unten außerhalb der sichtbaren Kachel zu erscheinen. Raum-Design je Gerät („Design am PC“/„Design am Handy“). Diagnose-Overlay als Schalter in der Raum-Konfiguration. Hausübersicht ebenfalls ohne Pointer-Tricks. |
 | 2.4 | Fehler aus 2.2/2.3 behoben: Am Handy klappte ⚙ sofort wieder zu (ein nachlaufender Klick löste die Taste ein zweites Mal aus). Handy-Erkennung zusätzlich über die Gerätekennung. Debug-Ausgabe im Raum zeigt, welches Design gilt und ob es im Raum fest gewählt ist. |
 | 2.3 | Getrennte Designs für PC und Handy: Zentrale-Variablen „Design am PC“ (bisher „Design der Kacheln“) und „Design am Handy“, beide ab Werk Standard. |

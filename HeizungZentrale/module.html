@@ -141,15 +141,37 @@
     }
 
     // ---------- 3 Kompakt: Tabelle
+    window.addEventListener('resize', function () { if (S) { render(); } }); // Tabelle bzw. zweizeilig je nach Breite
+
     function ovCompact(c) {
+        // Spalten: Raum, Ist, Soll, Luftfeuchte, Betriebsart, Status (mit nächstem Schaltpunkt), Fenster, Grund
+        var narrow = (document.getElementById('root').clientWidth || window.innerWidth) < 640;
         var h = infoLine(false) + '<div style="display:flex;flex-direction:column;font-size:13px">';
-        var cols = 'display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1.3fr) minmax(0,1.9fr);gap:8px;align-items:center';
-        h += '<div class="muted" style="' + cols + ';font-size:11px;padding:4px 0"><span>Raum</span><span>Ist</span><span>Soll</span><span>Modus</span><span>Grund</span></div>';
+        function opName(r) { return r.op === 0 ? 'Auto' : (S.modes[r.op - 1] || ''); }
+        function status(r) {
+            return '<span class="row" style="gap:6px;flex-wrap:wrap"><span class="dot s" style="background:' + c[r.mode] + '"></span><span>' + esc(S.modes[r.mode]) + '</span>'
+                + (r.next ? '<span class="muted" style="font-size:12px">' + esc(r.next) + '</span>' : '') + '</span>';
+        }
+        function hum(r) { return r.humidity === null || r.humidity === undefined ? '–' : Math.round(r.humidity) + ' %'; }
+        function win(r) { return r.window ? '<span class="warn" style="font-weight:400">offen' + (r.windowSince ? ' seit ' + esc(r.windowSince) : '') + '</span>' : '<span class="muted" style="font-size:13px">zu</span>'; }
+        function why(r) { return '<span class="' + (r.fault ? 'warn' : 'muted') + '" style="font-size:13px;font-weight:400">' + esc(r.fault || r.reason) + '</span>'; }
+        if (narrow) {
+            // schmale Kachel (Handy): je Raum zwei Zeilen
+            S.rooms.forEach(function (r) {
+                h += '<button class="plain sep" style="display:flex;flex-direction:column;gap:3px;padding:8px 0" onclick="openRoom(' + r.id + ')">'
+                    + '<span class="row" style="gap:10px;width:100%"><span style="flex:1;font-weight:500">' + esc(r.name) + '</span><span>' + deg(r.ist) + '</span>'
+                    + '<span class="muted" style="font-size:13px">Soll ' + sollOf(r, true) + '</span><span class="muted" style="font-size:13px">' + hum(r) + '</span></span>'
+                    + '<span class="row wrap" style="gap:4px 10px;font-size:12px"><span class="muted" style="font-size:12px">' + esc(opName(r)) + '</span>' + status(r)
+                    + (r.window && r.reason.indexOf('Fenster') < 0 ? '<span class="warn" style="font-weight:400">Fenster offen</span>' : '') + why(r) + '</span></button>';
+            });
+            return h + '</div>';
+        }
+        var cols = 'display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,.7fr) minmax(0,.9fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr);gap:8px;align-items:center';
+        h += '<div class="muted" style="' + cols + ';font-size:11px;padding:4px 0"><span>Raum</span><span>Ist</span><span>Soll</span><span>Luftfeuchte</span><span>Betriebsart</span><span>Status</span><span>Fenster</span><span>Grund</span></div>';
         S.rooms.forEach(function (r) {
             h += '<button class="plain sep" style="' + cols + ';padding:8px 0" onclick="openRoom(' + r.id + ')">'
-                + '<span style="font-weight:500">' + esc(r.name) + icons(r) + '</span><span>' + deg(r.ist) + '</span><span class="muted" style="font-size:13px">' + sollOf(r, true) + '</span>'
-                + '<span class="row" style="gap:6px"><span class="dot s" style="background:' + c[r.mode] + '"></span>' + esc(S.modes[r.mode]) + '</span>'
-                + '<span class="' + (r.fault ? 'warn' : 'muted') + '" style="font-size:13px;font-weight:400">' + esc(r.fault || r.reason) + '</span></button>';
+                + '<span style="font-weight:500">' + esc(r.name) + (r.fault ? ' <span class="warn">⚠</span>' : '') + '</span><span>' + deg(r.ist) + '</span><span class="muted" style="font-size:13px">' + sollOf(r, true) + '</span>'
+                + '<span class="muted" style="font-size:13px">' + hum(r) + '</span><span>' + esc(opName(r)) + '</span>' + status(r) + win(r) + why(r) + '</button>';
         });
         return h + '</div>';
     }
