@@ -158,7 +158,7 @@
         var h = infoLine(false) + '<div style="display:flex;flex-direction:column;font-size:13px">';
         function opName(r) { return r.op === 0 ? 'Auto' : (S.modes[r.op - 1] || ''); }
         function status(r) {
-            return '<span class="row" style="gap:6px;flex-wrap:wrap"><span class="dot s" style="background:' + c[r.mode] + '"></span><span>' + esc(S.modes[r.mode]) + '</span>'
+            return '<span class="row" style="gap:6px;flex-wrap:wrap"><span class="dot s" style="background:' + c[r.mode] + '"></span><span>' + esc(S.modes[r.mode]) + (r.mode !== 0 ? ' (' + fmt(r.soll) + ')' : '') + '</span>' // aktuelle Temperatur wie bei der nächsten Schaltung
                 + (r.next ? '<span class="muted" style="font-size:12px">' + esc(r.next) + '</span>' : '') + '</span>';
         }
         function hum(r) { return r.humidity === null || r.humidity === undefined ? '–' : Math.round(r.humidity) + ' %'; }
@@ -175,7 +175,7 @@
             });
             return h + '</div>';
         }
-        var cols = 'display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,.7fr) minmax(0,.9fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr);gap:8px;align-items:center';
+        var cols = 'display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,2.8fr) minmax(0,.8fr) minmax(0,1.5fr);gap:8px;align-items:center';
         h += '<div class="muted" style="' + cols + ';font-size:11px;padding:4px 0"><span>Raum</span><span>Ist</span><span>Soll</span><span>Luftfeuchte</span><span>Betriebsart</span><span>Status</span><span>Fenster</span><span>Grund</span></div>';
         S.rooms.forEach(function (r) {
             h += '<button class="plain sep" style="' + cols + ';padding:8px 0" onclick="openRoom(' + r.id + ')">'
