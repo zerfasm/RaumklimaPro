@@ -55,42 +55,13 @@
         if (text === lastMessage) { return; } // unverändert: nicht neu zeichnen
         lastMessage = text;
         S = JSON.parse(text);
-        if (!deferRender()) { render(); }
+        render();
     }
 
-    // ================================================================== Bedienung am Handy
-    // Die Symcon-App wartet bei Klicks in Kacheln oft, ob ein Wischen oder langes Drücken daraus wird,
-    // und eingehende Aktualisierungen ersetzen den Inhalt eventuell genau unter dem Finger.
-    // Deshalb: Tasten lösen schon beim Loslassen aus (pointerup), der folgende Klick wird verschluckt,
-    // und solange der Finger liegt, wird nicht neu gezeichnet.
-    var tap = { btn: null, x: 0, y: 0, until: 0, pending: false, fromPointer: false };
-    // Kurz nach einer per Finger ausgelösten Taste kommt oft noch ein Klick hinterher, auch auf die schon
-    // ersetzte alte Taste. Den ignorieren, sonst wird z. B. ⚙ sofort wieder zugeklappt (Fehler in 2.2/2.3).
-    function blocked() { return !tap.fromPointer && Date.now() < tap.until; }
-    function deferRender() { if (tap.btn) { tap.pending = true; return true; } return false; }
-    function flushRender() { if (tap.pending) { tap.pending = false; render(); } }
-    document.addEventListener('pointerdown', function (e) {
-        var b = e.target.closest ? e.target.closest('button') : null;
-        tap.btn = b; tap.x = e.clientX; tap.y = e.clientY;
-    }, true);
-    document.addEventListener('pointerup', function (e) {
-        var b = tap.btn;
-        tap.btn = null;
-        if (b && b.onclick && e.button === 0 && Math.abs(e.clientX - tap.x) < 12 && Math.abs(e.clientY - tap.y) < 12) {
-            tap.until = Date.now() + 800;
-            tap.fromPointer = true;
-            try { b.onclick.call(b, e); } finally { tap.fromPointer = false; }
-        }
-        flushRender();
-    }, true);
-    document.addEventListener('pointercancel', function () { tap.btn = null; flushRender(); }, true);
-    document.addEventListener('click', function (e) {
-        if (Date.now() < tap.until) { e.stopPropagation(); e.preventDefault(); tap.until = 0; } // schon ausgelöst
-    }, true);
+    // Ab 2.5 bewusst einfach: normale onclick-Handler, keine Pointer-Tricks.
 
-
-    function setList(v) { if (blocked()) { return; } ui.list = v; render(); }
-    function openRoom(id) { if (blocked()) { return; } if (typeof openObject === 'function') { openObject(id); } }
+    function setList(v) { ui.list = v; render(); }
+    function openRoom(id) { if (typeof openObject === 'function') { openObject(id); } }
 
     function deg(v) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + '°'; }
     function sollOf(r, short) { return r.mode === 0 ? 'Aus' : (r.mode === 6 ? 'Boost' : (short ? deg(r.soll) : fmt(r.soll))); }

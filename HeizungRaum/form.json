@@ -189,6 +189,11 @@
                     "maximum": 240
                 }
             ]
+        },
+        {
+            "type": "CheckBox",
+            "name": "TileDebug",
+            "caption": "Diagnose in der Kachel anzeigen (nur zur Fehlersuche, zeigt Gerät, Größe und Berührungen)"
         }
     ],
     "actions": [

@@ -52,6 +52,8 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeInteger('LastSendTime', 0);
         $this->RegisterAttributeString('SendLog', '[]');
         $this->RegisterAttributeString('OverviewHash', '');
+        $this->RegisterAttributeBoolean('DesignSplit25', false); // Umstellung auf Design je Gerät (2.5) erledigt
+        $this->RegisterPropertyBoolean('TileDebug', false);     // Diagnose-Overlay in der Kachel
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -95,10 +97,24 @@ class HeizungRaum extends IPSModule
         $this->RegisterVariableInteger('OverrideBis', 'Override aktiv bis', '~UnixTimestamp', 31);
         $this->RegisterVariableBoolean('FeiertagWieSonntag', 'Feiertag wie Sonntag', '~Switch', 40);
         $isNewDesign = @IPS_GetObjectIDByIdent('Design', $this->InstanceID) === false;
-        $this->RegisterVariableInteger('Design', 'Design der Kachel', 'HZ.DesignRaum', 49);
+        $isNewDesignHandy = @IPS_GetObjectIDByIdent('DesignHandy', $this->InstanceID) === false;
+        $this->RegisterVariableInteger('Design', 'Design am PC', 'HZ.DesignRaum', 49);
+        IPS_SetName($this->GetIDForIdent('Design'), 'Design am PC'); // bis 2.4 "Design der Kachel" (galt für beide Geräte)
+        $this->RegisterVariableInteger('DesignHandy', 'Design am Handy', 'HZ.DesignRaum', 50);
         $this->EnableAction('Design');
-        if ($isNewDesign || ((int) $this->GetValue('Design') !== -1 && !array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS))) {
-            $this->SetValue('Design', -1); // wie Zentrale (neu oder Design wurde entfernt)
+        $this->EnableAction('DesignHandy');
+        if (!$this->ReadAttributeBoolean('DesignSplit25')) {
+            // 2.5: Ein bis 2.4 fest gewähltes Raum-Design überstimmte die Zentrale auf beiden Geräten.
+            // Beide wieder auf "wie Zentrale", damit "Design am PC/Handy" der Zentrale sofort wirkt.
+            $this->SetValue('Design', -1);
+            $this->SetValue('DesignHandy', -1);
+            $this->WriteAttributeBoolean('DesignSplit25', true);
+        }
+        foreach (['Design', 'DesignHandy'] as $ident) {
+            $v = (int) $this->GetValue($ident);
+            if (($ident === 'Design' ? $isNewDesign : $isNewDesignHandy) || ($v !== -1 && !array_key_exists($v, HZHelper::DESIGNS))) {
+                $this->SetValue($ident, -1); // wie Zentrale (neu oder Design wurde entfernt)
+            }
         }
         $this->EnableAction('FeiertagWieSonntag');
         $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 13);
@@ -258,9 +274,10 @@ class HeizungRaum extends IPSModule
                 $this->StartOverride((float) $Value);
                 break;
             case 'Design':
+            case 'DesignHandy':
                 $v = (int) $Value;
                 if ($v === -1 || array_key_exists($v, HZHelper::DESIGNS)) { // unbekannte Werte ignorieren
-                    $this->SetValue('Design', $v);
+                    $this->SetValue($Ident, $v);
                 }
                 break;
             case 'SollStep':
@@ -1425,10 +1442,10 @@ class HeizungRaum extends IPSModule
         return self::DAY_SHORT[(int) date('N', $ts)] . ' ' . date('d.m. H:i', $ts);
     }
 
-    /** Welches Kachel-Design gilt: eigenes (für PC und Handy) oder das der Zentrale für das jeweilige Gerät. */
+    /** Welches Kachel-Design gilt: das eigene des Raums für dieses Gerät, sonst das der Zentrale für dieses Gerät. */
     private function EffectiveDesign(bool $mobile = false): int
     {
-        $own = (int) $this->GetValue('Design');
+        $own = (int) $this->GetValue($mobile ? 'DesignHandy' : 'Design');
         $design = $own >= 0 ? $own : (int) ($this->GetSettings()[$mobile ? 'designMobile' : 'design'] ?? 0);
         return array_key_exists($design, HZHelper::DESIGNS) ? $design : 0;
     }
@@ -1513,7 +1530,7 @@ class HeizungRaum extends IPSModule
             'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
             'Next'    => ['NaechsteSchaltungen'],
             'Protokoll' => ['Protokoll'],
-            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag', 'Design']),
+            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag', 'Design', 'DesignHandy']),
             'Stoerung' => ['Stoerung'],
             'Funkpause' => ['Funkpause'],
             'Override' => ['OverrideBis'],
@@ -1598,6 +1615,9 @@ class HeizungRaum extends IPSModule
             'designMobile' => $this->EffectiveDesign(true),
             'designs'     => HZHelper::DESIGNS,
             'designSet'   => (int) $this->GetValue('Design'),
+            'designSetMobile' => (int) $this->GetValue('DesignHandy'),
+            'id'          => $this->InstanceID,
+            'debug'       => $this->ReadPropertyBoolean('TileDebug'),
             'today'       => $this->TodaySegments(),
             'nextShort'   => (string) $this->GetValue('NaechsteSchaltungen'),
         ];
@@ -1606,8 +1626,8 @@ class HeizungRaum extends IPSModule
     private function UpdateTile(): void
     {
         $state = $this->BuildTileState();
-        $this->SendDebug('Kachel', 'Design PC ' . $state['design'] . ', Handy ' . $state['designMobile']
-            . ((int) $this->GetValue('Design') >= 0 ? ' (im Raum fest gewählt)' : ' (wie Zentrale)'), 0);
+        $this->SendDebug('Kachel', 'Design PC ' . $state['design'] . ($state['designSet'] >= 0 ? ' (im Raum fest)' : ' (wie Zentrale)')
+            . ', Handy ' . $state['designMobile'] . ($state['designSetMobile'] >= 0 ? ' (im Raum fest)' : ' (wie Zentrale)'), 0);
         $json = json_encode($state);
         if ($json === $this->GetBuffer('LastTile')) {
             return; // unverändert: nichts an die Kacheln senden

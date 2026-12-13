@@ -42,6 +42,18 @@
     .grid2 { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 13px; align-items: center; }
     .lbl { opacity: .7; }
     .hidden { display: none !important; }
+    /* Einstellungen (⚙): immer gezeichnet, nur per Klasse am body ein-/ausgeblendet.
+       So ersetzt das Antippen von ⚙ nichts unter dem Finger, und der Zustand übersteht jedes Neuzeichnen. */
+    #settings { display: none; flex-direction: column; gap: 12px; }
+    body.open #settings { display: flex; }
+    body.open .gear { border-color: var(--accent-color, #4c9eff) !important; color: var(--accent-color, #4c9eff) !important; }
+    .sethead { display: none; }
+    /* Handy: Die Kachel ist dort oft niedriger als ihr Inhalt und schneidet ab. Deshalb ersetzen die
+       Einstellungen den Kachelinhalt, statt darunter zu erscheinen (wo man sie nicht sieht). */
+    body.mobile.open .tilepart { display: none !important; }
+    body.mobile .sethead { display: flex; }
+    #dbg { position: fixed; left: 4px; right: 4px; bottom: 4px; z-index: 30; pointer-events: none; font: 10px/1.35 monospace;
+           background: rgba(0,0,0,.8); color: #8f8; padding: 6px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; max-height: 55%; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -72,51 +84,91 @@
         if (text === lastMessage) { return; } // unverändert: nicht neu zeichnen
         lastMessage = text;
         S = JSON.parse(text);
-        if (!deferRender()) { render(); }
-    }
-
-    // ================================================================== Bedienung am Handy
-    // Die Symcon-App wartet bei Klicks in Kacheln oft, ob ein Wischen oder langes Drücken daraus wird,
-    // und eingehende Aktualisierungen ersetzen den Inhalt eventuell genau unter dem Finger.
-    // Deshalb: Tasten lösen schon beim Loslassen aus (pointerup), der folgende Klick wird verschluckt,
-    // und solange der Finger liegt, wird nicht neu gezeichnet.
-    var tap = { btn: null, x: 0, y: 0, until: 0, pending: false, fromPointer: false };
-    // Kurz nach einer per Finger ausgelösten Taste kommt oft noch ein Klick hinterher, auch auf die schon
-    // ersetzte alte Taste. Den ignorieren, sonst wird z. B. ⚙ sofort wieder zugeklappt (Fehler in 2.2/2.3).
-    function blocked() { return !tap.fromPointer && Date.now() < tap.until; }
-    function deferRender() { if (tap.btn) { tap.pending = true; return true; } return false; }
-    function flushRender() { if (tap.pending) { tap.pending = false; render(); } }
-    document.addEventListener('pointerdown', function (e) {
-        var b = e.target.closest ? e.target.closest('button') : null;
-        tap.btn = b; tap.x = e.clientX; tap.y = e.clientY;
-    }, true);
-    document.addEventListener('pointerup', function (e) {
-        var b = tap.btn;
-        tap.btn = null;
-        if (b && b.onclick && e.button === 0 && Math.abs(e.clientX - tap.x) < 12 && Math.abs(e.clientY - tap.y) < 12) {
-            tap.until = Date.now() + 800;
-            tap.fromPointer = true;
-            try { b.onclick.call(b, e); } finally { tap.fromPointer = false; }
-        }
-        flushRender();
-    }, true);
-    document.addEventListener('pointercancel', function () { tap.btn = null; flushRender(); }, true);
-    document.addEventListener('click', function (e) {
-        if (Date.now() < tap.until) { e.stopPropagation(); e.preventDefault(); tap.until = 0; } // schon ausgelöst
-    }, true);
-
-
-    function act(ident, value) { if (blocked()) { return; } requestAction(ident, value); }
-    function toggleUi(key) {
-        if (blocked()) { return; }
-        ui[key] = !ui[key];
+        dbg.msgs++;
+        loadUi();
         render();
-        if (key === 'settings' && ui.settings) { // auf kleinen Kacheln in den sichtbaren Bereich holen
-            var el = document.getElementById('settings');
-            if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); }
-        }
     }
-    function setTab(tab) { if (blocked()) { return; } ui.tab = tab; render(); }
+
+    // ================================================================== Bedienung
+    // Ab 2.5 bewusst einfach: normale onclick-Handler, keine Pointer-Tricks.
+    // ⚙ schaltet nur eine Klasse am <body> um (kein Neuzeichnen), der Zustand wird zusätzlich im
+    // sessionStorage gemerkt, falls die App die Kachel neu lädt.
+    function store() { try { return window.sessionStorage || null; } catch (e) { return null; } }
+    var uiLoaded = false, storeOk = false;
+    function uiKey() { return 'hzr-ui-' + (S && S.id ? S.id : 0); }
+    function loadUi() {
+        if (uiLoaded || !S) { return; }
+        uiLoaded = true;
+        try {
+            var st = store();
+            if (!st) { return; }
+            var n = parseInt(st.getItem(uiKey() + '-loads') || '0', 10) + 1;
+            st.setItem(uiKey() + '-loads', String(n));
+            dbg.loads = n;
+            storeOk = true;
+            var o = JSON.parse(st.getItem(uiKey()) || 'null');
+            if (o) { ui.settings = !!o.settings; ui.tab = o.tab === 'feiertag' ? 'feiertag' : 'normal'; }
+        } catch (e) { log('storage: ' + e.message); }
+    }
+    function saveUi() { try { var st = store(); if (st) { st.setItem(uiKey(), JSON.stringify(ui)); } } catch (e) { } }
+    function applyUi() {
+        var b = document.body;
+        if (!b) { return; }
+        b.classList.toggle('mobile', IS_MOBILE);
+        b.classList.toggle('open', !!ui.settings);
+        var g = document.querySelectorAll('.gear');
+        for (var i = 0; i < g.length; i++) { g[i].setAttribute('aria-pressed', ui.settings ? 'true' : 'false'); }
+        showDebug();
+    }
+
+    function act(ident, value) { log('act ' + ident + '=' + value); requestAction(ident, value); }
+    function toggleSettings() {
+        ui.settings = !ui.settings;
+        log('⚙ -> ' + (ui.settings ? 'offen' : 'zu'));
+        saveUi();
+        applyUi();
+        if (ui.settings && IS_MOBILE) { try { window.scrollTo(0, 0); } catch (e) { } }
+    }
+    function setTab(tab) { ui.tab = tab; saveUi(); render(); }
+
+    // ================================================================== Diagnose (Schalter "Diagnose in der Kachel" im Raum)
+    // Zeichnet nur auf, greift nicht ein (passive Listener, Overlay lässt alle Berührungen durch).
+    var T0 = Date.now();
+    var dbg = { loads: 0, msgs: 0, renders: 0, events: [] };
+    function log(t) {
+        dbg.events.push(((Date.now() - T0) / 1000).toFixed(1) + 's ' + t);
+        if (dbg.events.length > 10) { dbg.events.shift(); }
+        showDebug();
+    }
+    function descr(el) {
+        if (!el || !el.tagName) { return '?'; }
+        var b = el.closest ? el.closest('button') : null;
+        if (b) { return 'button' + (b.className ? '.' + b.className.split(' ').join('.') : '') + '"' + (b.textContent || '').slice(0, 12) + '"'; }
+        return el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '');
+    }
+    ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'click'].forEach(function (type) {
+        document.addEventListener(type, function (e) {
+            if (!S || !S.debug) { return; }
+            log(type + ' ' + descr(e.target) + (e.defaultPrevented ? ' (verhindert)' : ''));
+        }, { capture: true, passive: true });
+    });
+    window.addEventListener('error', function (e) { log('FEHLER ' + e.message + ' @' + e.lineno); });
+    window.addEventListener('resize', function () { if (S && S.debug) { log('resize ' + window.innerWidth + 'x' + window.innerHeight); } });
+    function showDebug() {
+        var el = document.getElementById('dbg');
+        if (!S || !S.debug) { if (el) { el.parentNode.removeChild(el); } return; }
+        if (!el) { el = document.createElement('div'); el.id = 'dbg'; document.body.appendChild(el); }
+        var de = document.documentElement;
+        el.textContent = 'Diagnose 2.5 · Raum ' + S.id + ' · Gerät ' + (IS_MOBILE ? 'Handy' : 'PC')
+            + '\nDesign PC ' + S.design + ' / Handy ' + S.designMobile + ' → genutzt ' + designOf(S)
+            + ' · Raum fest: PC ' + S.designSet + ', Handy ' + S.designSetMobile
+            + '\nFenster ' + window.innerWidth + 'x' + window.innerHeight + ' · Inhalt ' + de.scrollWidth + 'x' + de.scrollHeight
+            + ' · Bildschirm ' + screen.width + 'x' + screen.height + ' · dpr ' + (window.devicePixelRatio || 1)
+            + '\nGeladen ' + dbg.loads + 'x (Speicher ' + (storeOk ? 'ok' : 'nein') + ') · Nachrichten ' + dbg.msgs + ' · Zeichnen ' + dbg.renders
+            + ' · ⚙ ' + (ui.settings ? 'offen' : 'zu') + ' · iframe ' + (window.self !== window.top ? 'ja' : 'nein')
+            + '\n' + (navigator.userAgent || '').slice(0, 140)
+            + '\n' + dbg.events.join('\n');
+    }
 
     // ================================================================== Bausteine, von allen Designs genutzt
 
@@ -136,7 +188,7 @@
         return S.canReset ? '<button class="' + (cls || 'pill') + '" style="border-color:' + ACC + ';color:' + ACC + ';' + (style || '') + '" onclick="act(\'Reset\', true)">Zurück zu Auto</button>' : '';
     }
     function gearBtn(cls, style, label) {
-        return '<button class="' + (cls || 'round') + '" style="' + (style || '') + (ui.settings ? ';border-color:' + ACC + ';color:' + ACC : '') + '" title="Einstellungen" aria-label="Einstellungen" aria-pressed="' + ui.settings + '" onclick="toggleUi(\'settings\')">' + (label || '⚙') + '</button>';
+        return '<button class="' + (cls || 'round') + ' gear" style="' + (style || '') + '" title="Einstellungen" aria-label="Einstellungen" aria-pressed="' + !!ui.settings + '" onclick="toggleSettings()">' + (label || '⚙') + '</button>';
     }
     function windowText() { return S.window ? 'Fenster offen' + (S.windowSince ? ' seit ' + S.windowSince : '') : 'Fenster zu'; }
     function valveShort() { return esc(S.valve); }
@@ -332,11 +384,12 @@
         if (!S) { return; }
         var c = S.colors, sh = S.show;
         var head = (HEADS[designOf(S)] || headStandard)(sh, c);
-        var h = head.html;
+        var h = '<div class="tilepart" style="display:flex;flex-direction:column;gap:12px">' + head.html + '</div>';
 
-        // Einstellungen (⚙) direkt unter dem Kopf, damit sie beim Antippen sofort sichtbar sind
-        if (ui.settings) {
-            h += '<div id="settings" style="display:flex;flex-direction:column;gap:12px">';
+        // Einstellungen (⚙) direkt unter dem Kopf. Immer gezeichnet, sichtbar nur mit Klasse "open" am body.
+        {
+            h += '<div id="settings">';
+            h += '<div class="row between sethead"><h3 style="margin:0;font-size:15px">Einstellungen</h3><button class="pill gear" onclick="toggleSettings()">Fertig</button></div>';
             h += '<div class="card"><h3>Betriebsart</h3><div class="row wrap" style="gap:6px">';
             var ops = [{ v: 0, n: 'Auto', col: ACC }];
             for (var m = 0; m <= 5; m++) { ops.push({ v: m + 1, n: S.modes[m], col: c[m] }); }
@@ -346,15 +399,19 @@
             });
             h += '</div></div>';
 
-            // Design der Kachel: "wie Zentrale" oder ein festes Design nur für diesen Raum
-            h += '<div class="card"><h3>Design der Kachel</h3><div class="row wrap" style="gap:6px">';
-            var ds = [{ v: -1, n: 'wie Zentrale' }];
-            Object.keys(S.designs).forEach(function (k) { ds.push({ v: parseInt(k, 10), n: S.designs[k] }); });
-            ds.forEach(function (o) {
-                var on = S.designSet === o.v;
-                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + ACC + ';border-color:' + ACC : '') + '" onclick="act(\'Design\', ' + o.v + ')">' + esc(o.n) + '</button>';
+            // Design der Kachel: je Gerät "wie Zentrale" oder ein festes Design nur für diesen Raum
+            h += '<div class="card"><h3>Design der Kachel</h3>';
+            [['Design', 'Am PC', S.designSet], ['DesignHandy', 'Am Handy', S.designSetMobile]].forEach(function (d) {
+                h += '<div class="muted">' + d[1] + '</div><div class="row wrap" style="gap:6px">';
+                var ds = [{ v: -1, n: 'wie Zentrale' }];
+                Object.keys(S.designs).forEach(function (k) { ds.push({ v: parseInt(k, 10), n: S.designs[k] }); });
+                ds.forEach(function (o) {
+                    var on = d[2] === o.v;
+                    h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + ACC + ';border-color:' + ACC : '') + '" onclick="act(\'' + d[0] + '\', ' + o.v + ')">' + esc(o.n) + '</button>';
+                });
+                h += '</div>';
             });
-            h += '</div><div class="muted">„wie Zentrale“ nimmt je nach Gerät „Design am PC“ oder „Design am Handy“ der Zentrale, ein fest gewähltes Design gilt für beide. Dieses Gerät: ' + (IS_MOBILE ? 'Handy' : 'PC') + '.</div></div>';
+            h += '<div class="muted">„wie Zentrale“ nimmt „Design am PC“ bzw. „Design am Handy“ der Zentrale. Dieses Gerät: ' + (IS_MOBILE ? 'Handy' : 'PC') + '.</div></div>';
 
             h += '<div class="card"><h3>Anzeige</h3>';
             Object.keys(S.showLabels).forEach(function (k) {
@@ -365,6 +422,7 @@
             h += '</div>';
             h += '</div>';
         }
+        h += '<div class="tilepart" style="display:flex;flex-direction:column;gap:12px">';
 
         // Nächste Schaltung (nur die eine, mit Uhrzeit), falls das Design sie nicht schon zeigt
         if (sh.Next && !head.next) {
@@ -429,7 +487,10 @@
             h += '</div>';
         }
 
+        h += '</div>';
+        dbg.renders++;
         document.getElementById('root').innerHTML = h;
+        applyUi();
     }
 </script>
 </body>
