@@ -163,6 +163,7 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 2.9 | Warnung „InstanceInterface is not available“ (Zentrale, ResyncRooms) behoben: Räume, die nach Modul-Update oder Neustart gerade noch laden, werden übersprungen; sie rechnen und senden beim eigenen Start selbst. |
 | 2.8 | Temperaturen im Wochenplan: Aktionen heißen „Komfort – 21,0 °C“ usw. (Temperaturen des Raums, passen sich bei Änderung automatisch an, nur Beschriftung, kein Funk). In der Kachel stehen Modus und Temperatur in den Plan-Balken, so weit Platz ist. |
 | 2.7 | Hausübersicht, Design Kompakt: Spalten Raum, Ist, Soll, Luftfeuchte, Betriebsart, Status (Modus mit nächstem Schaltpunkt), Fenster, Grund. Auf schmalen Kacheln (Handy) zweizeilig je Raum. |
 | 2.6 | Raum-Konfiguration: Feld „Bewegungsmelder (optional)“ mit kurzer Beschriftung und Erklärung darunter (Komfort wird ohne Bewegung zu Eco, nur in Auto). |

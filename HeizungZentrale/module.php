@@ -142,7 +142,12 @@ class HeizungZentrale extends IPSModule
     public function ResyncRooms()
     {
         $this->SetTimerInterval('ResyncRooms', 0);
-        foreach ($this->GetRooms() as $i => $room) {
+        // Räume, die gerade noch laden, werden übersprungen: Sie rechnen und senden beim eigenen Start ohnehin selbst
+        $rooms = $this->GetRooms();
+        foreach ($rooms as $i => $room) {
+            if (IPS_GetInstance($room)['InstanceStatus'] !== 102) {
+                continue; // Raum nicht aktiv (lädt, inaktiv oder fehlerhaft konfiguriert)
+            }
             if ($i > 0) {
                 IPS_Sleep(1500); // gestaffelt senden, nicht alle Räume gleichzeitig (Duty Cycle)
             }
@@ -465,7 +470,13 @@ class HeizungZentrale extends IPSModule
     {
         $rooms = [];
         foreach (IPS_GetInstanceListByModuleID(self::ROOM_GUID) as $id) {
-            $central = (int) IPS_GetProperty($id, 'CentralID');
+            // Während ein Raum (neu) geladen wird, z. B. nach einem Modul-Update oder Neustart,
+            // gibt es seine Eigenschaften noch nicht ("InstanceInterface is not available"): dann überspringen
+            $central = @IPS_GetProperty($id, 'CentralID');
+            if ($central === false || $central === null) {
+                continue;
+            }
+            $central = (int) $central;
             if ($central === $this->InstanceID || $central === 0) {
                 $rooms[] = $id;
             }
