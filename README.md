@@ -162,6 +162,7 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 2.4 | Fehler aus 2.2/2.3 behoben: Am Handy klappte ⚙ sofort wieder zu (ein nachlaufender Klick löste die Taste ein zweites Mal aus). Handy-Erkennung zusätzlich über die Gerätekennung. Debug-Ausgabe im Raum zeigt, welches Design gilt und ob es im Raum fest gewählt ist. |
 | 2.3 | Getrennte Designs für PC und Handy: Zentrale-Variablen „Design am PC“ (bisher „Design der Kacheln“) und „Design am Handy“, beide ab Werk Standard. |
 | 2.2 | Bedienung am Handy: Tasten lösen schon beim Loslassen des Fingers aus (die Symcon-App verzögert Klicks in Kacheln), während der Finger liegt wird die Kachel nicht neu gezeichnet, und die Module senden nur noch geänderte Kachel-Daten (vorher bei jeder Sensor-Meldung). |
 | 2.1 | Designs Minimal und Fokus Soll entfernt (Räume darauf gehen auf „wie Zentrale“, die Zentrale auf Standard). Einstellungen (⚙) öffnen schneller: Sie erscheinen direkt unter dem Kopf der Kachel statt ganz unten unter Plänen und Protokoll, die Kachel springt dorthin, das Antippen reagiert am Handy ohne Verzögerung, und unveränderte Updates zeichnen die Kachel nicht mehr neu. Schaltprotokoll bricht auf schmalen Kacheln sauber um. |

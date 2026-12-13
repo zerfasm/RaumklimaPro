@@ -1605,7 +1605,10 @@ class HeizungRaum extends IPSModule
 
     private function UpdateTile(): void
     {
-        $json = json_encode($this->BuildTileState());
+        $state = $this->BuildTileState();
+        $this->SendDebug('Kachel', 'Design PC ' . $state['design'] . ', Handy ' . $state['designMobile']
+            . ((int) $this->GetValue('Design') >= 0 ? ' (im Raum fest gewählt)' : ' (wie Zentrale)'), 0);
+        $json = json_encode($state);
         if ($json === $this->GetBuffer('LastTile')) {
             return; // unverändert: nichts an die Kacheln senden
         }
