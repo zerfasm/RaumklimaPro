@@ -97,8 +97,8 @@ class HeizungRaum extends IPSModule
         $isNewDesign = @IPS_GetObjectIDByIdent('Design', $this->InstanceID) === false;
         $this->RegisterVariableInteger('Design', 'Design der Kachel', 'HZ.DesignRaum', 49);
         $this->EnableAction('Design');
-        if ($isNewDesign) {
-            $this->SetValue('Design', -1); // wie Zentrale
+        if ($isNewDesign || ((int) $this->GetValue('Design') !== -1 && !array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS))) {
+            $this->SetValue('Design', -1); // wie Zentrale (neu oder Design wurde entfernt)
         }
         $this->EnableAction('FeiertagWieSonntag');
         $this->RegisterVariableString('NaechsteSchaltungen', 'Nächste Schaltung', '', 13);

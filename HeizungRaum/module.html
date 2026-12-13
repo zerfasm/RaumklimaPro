@@ -7,7 +7,7 @@
     /* Ränder, Schriftgröße und Textfarbe setzt die Kachel-Visualisierung selbst (body). Nur die Schriftart als Rückfall. */
     html { font-family: Poppins, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
     body { color: var(--content-color, inherit); }
-    button { font: inherit; color: inherit; cursor: pointer; }
+    button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     #root { padding: 0 0 12px; display: flex; flex-direction: column; gap: 12px; }
     .row { display: flex; align-items: center; gap: 8px; }
     .between { justify-content: space-between; }
@@ -56,13 +56,24 @@
     function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function hm(sec) { var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; }
 
+    var lastMessage = '';
     function handleMessage(message) {
-        S = typeof message === 'string' ? JSON.parse(message) : message;
+        var text = typeof message === 'string' ? message : JSON.stringify(message);
+        if (text === lastMessage) { return; } // unverändert: nicht neu zeichnen
+        lastMessage = text;
+        S = JSON.parse(text);
         render();
     }
 
     function act(ident, value) { requestAction(ident, value); }
-    function toggleUi(key) { ui[key] = !ui[key]; render(); }
+    function toggleUi(key) {
+        ui[key] = !ui[key];
+        render();
+        if (key === 'settings' && ui.settings) { // auf kleinen Kacheln in den sichtbaren Bereich holen
+            var el = document.getElementById('settings');
+            if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); }
+        }
+    }
     function setTab(tab) { ui.tab = tab; render(); }
 
     // ================================================================== Bausteine, von allen Designs genutzt
@@ -142,29 +153,6 @@
             + '<span class="dot" style="background:' + col() + '"></span><span><strong style="color:' + col() + '">' + esc(modeName()) + '</strong> (' + reasonHtml() + ')'
             + (S.fault ? ' <span style="color:' + c[6] + ';font-weight:600">⚠ Störung</span>' : '') + '</span></div>';
         return { html: h, next: false };
-    }
-
-    // ---------- 1 Minimal
-    function headMinimal(sh, c) {
-        var h = '';
-        if (sh.Ist) {
-            h += '<div style="display:flex;align-items:baseline;gap:14px"><span style="font-size:54px;font-weight:300;letter-spacing:-.03em;line-height:1">' + deg(S.ist) + '</span>'
-                + (humText() ? '<span class="muted" style="font-size:14px">' + humText() + ' Feuchte</span>' : '') + '</div>';
-        }
-        h += '<div style="font-size:14px"><span style="color:' + col() + ';font-weight:600">' + esc(modeName()) + '</span> <span class="muted" style="font-size:14px">' + reasonHtml()
-            + (sh.Next ? ' · ' + esc(S.next) : '') + '</span></div>';
-        if (sh.Soll) {
-            h += '<div class="row line" style="gap:12px;padding-top:12px">' + minus('round', 'width:44px;height:44px;font-size:20px')
-                + '<span style="flex:1;text-align:center;font-size:22px;font-weight:500">' + sollText(true) + '<span class="muted" style="display:block;font-size:11px;font-weight:400">Soll</span></span>'
-                + plus('round', 'width:44px;height:44px;font-size:20px') + '</div>';
-        }
-        var info = [];
-        if (sh.Ventil && S.valves.length) { info.push('Ventil' + (S.valves.length > 1 ? 'e' : '') + ' ' + valveShort()); }
-        if (sh.Fenster) { info.push(S.window ? '<span class="warn">' + windowText() + '</span>' : windowText()); }
-        if (info.length) { h += '<div class="row wrap muted" style="gap:18px;font-size:13px">' + info.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '</div>'; }
-        h += faultLine();
-        h += '<div class="row">' + boostBtn('btn', 'flex:1;min-height:44px;white-space:nowrap') + resetBtn('btn', 'flex:1;min-height:44px;white-space:nowrap') + gearBtn('btn', 'width:44px;min-height:44px;padding:0;flex:none') + '</div>';
-        return { html: h, next: true };
     }
 
     // ---------- 2 Rundskala
@@ -294,40 +282,7 @@
         return { html: h, next: true };
     }
 
-    // ---------- 10 Fokus Soll
-    function headFocus(sh, c) {
-        var h = '<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;text-align:center">';
-        if (sh.Soll) { h += '<span class="muted">Solltemperatur</span><span style="font-size:56px;font-weight:300;line-height:1.05">' + sollText(true) + '</span>'; }
-        var sub = [];
-        if (sh.Ist) { sub.push('Raum ' + deg(S.ist)); }
-        if (humText()) { sub.push(humText()); }
-        if (sub.length) { h += '<span class="muted" style="font-size:13px">' + sub.join(' · ') + '</span>'; }
-        h += '</div>';
-        if (sh.Soll) {
-            var pct = S.mode === 0 ? 0 : (S.mode === 6 ? 100 : Math.min(100, Math.max(0, (S.soll - 5) / 25 * 100)));
-            h += '<div class="row" style="gap:12px">' + minus()
-                + '<div style="flex:1;position:relative;height:2px;background:rgba(127,127,127,.35)"><div style="position:absolute;left:0;top:0;height:2px;width:' + pct + '%;background:currentColor"></div>'
-                + '<div style="position:absolute;left:' + pct + '%;top:-6px;width:14px;height:14px;margin-left:-7px;border-radius:7px;background:var(--card-color, #fff);border:2px solid currentColor"></div></div>'
-                + plus() + '</div>';
-        }
-        h += '<div class="row wrap" style="justify-content:center;font-size:13px;text-align:center"><span class="dot s" style="background:' + col() + '"></span><span style="font-weight:500">' + esc(modeName()) + '</span>'
-            + '<span class="lbl">' + reasonHtml() + (sh.Next ? ' · ' + esc(S.next) : '') + '</span></div>';
-        var cells = [];
-        if (sh.Ventil && S.valves.length) { cells.push(['Ventil' + (S.valves.length > 1 ? 'e' : ''), valveShort()]); }
-        if (sh.Fenster) { cells.push(['Fenster', S.window ? '<span class="warn">offen</span>' : 'zu']); }
-        cells.push(['Betriebsart', esc(S.op === 0 ? 'Auto' : S.modes[S.op - 1])]);
-        h += '<div class="line" style="display:grid;grid-template-columns:repeat(' + cells.length + ',1fr);text-align:center;font-size:12px;padding-top:12px">'
-            + cells.map(function (k) { return '<span><span class="lbl" style="display:block;font-size:11px">' + k[0] + '</span>' + k[1] + '</span>'; }).join('') + '</div>';
-        h += faultLine();
-        var link = 'border:0;background:transparent;min-height:36px;padding:0 6px;font-size:13px';
-        h += '<div class="row wrap" style="justify-content:center;gap:16px">'
-            + '<button style="' + link + ';text-decoration:underline;text-underline-offset:4px' + (S.boost ? ';color:' + c[6] + ';font-weight:600' : '') + '" onclick="act(\'Boost\', ' + (!S.boost) + ')">' + (S.boost ? 'Boost beenden' : 'Boost ' + S.boostMinutes + ' min') + '</button>'
-            + (S.canReset ? '<button style="' + link + ';color:' + ACC + '" onclick="act(\'Reset\', true)">Zurück zu Auto</button>' : '')
-            + '<button style="' + link + (ui.settings ? ';color:' + ACC : ';opacity:.7') + '" aria-pressed="' + ui.settings + '" onclick="toggleUi(\'settings\')">Einstellungen</button></div>';
-        return { html: h, next: true };
-    }
-
-    var HEADS = { 0: headStandard, 1: headMinimal, 2: headDial, 3: headCompact, 4: headCards, 9: headTwoCol, 10: headFocus };
+    var HEADS = { 0: headStandard, 2: headDial, 3: headCompact, 4: headCards, 9: headTwoCol };
 
     // ================================================================== Gemeinsamer Teil
 
@@ -336,6 +291,38 @@
         var c = S.colors, sh = S.show;
         var head = (HEADS[S.design] || headStandard)(sh, c);
         var h = head.html;
+
+        // Einstellungen (⚙) direkt unter dem Kopf, damit sie beim Antippen sofort sichtbar sind
+        if (ui.settings) {
+            h += '<div id="settings" style="display:flex;flex-direction:column;gap:12px">';
+            h += '<div class="card"><h3>Betriebsart</h3><div class="row wrap" style="gap:6px">';
+            var ops = [{ v: 0, n: 'Auto', col: ACC }];
+            for (var m = 0; m <= 5; m++) { ops.push({ v: m + 1, n: S.modes[m], col: c[m] }); }
+            ops.forEach(function (o) {
+                var on = S.op === o.v;
+                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + o.col + ';border-color:' + o.col : '') + '" onclick="act(\'Betriebsart\', ' + o.v + ')">' + esc(o.n) + '</button>';
+            });
+            h += '</div></div>';
+
+            // Design der Kachel: "wie Zentrale" oder ein festes Design nur für diesen Raum
+            h += '<div class="card"><h3>Design der Kachel</h3><div class="row wrap" style="gap:6px">';
+            var ds = [{ v: -1, n: 'wie Zentrale' }];
+            Object.keys(S.designs).forEach(function (k) { ds.push({ v: parseInt(k, 10), n: S.designs[k] }); });
+            ds.forEach(function (o) {
+                var on = S.designSet === o.v;
+                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + ACC + ';border-color:' + ACC : '') + '" onclick="act(\'Design\', ' + o.v + ')">' + esc(o.n) + '</button>';
+            });
+            h += '</div></div>';
+
+            h += '<div class="card"><h3>Anzeige</h3>';
+            Object.keys(S.showLabels).forEach(function (k) {
+                if (k !== 'Temps' && !sh.Temps) { return; } // Sammelschalter blendet die anderen Schalter aus
+                h += '<button class="switch" onclick="act(\'Anzeige_' + k + '\', ' + (!sh[k]) + ')"><span>' + esc(S.showLabels[k]) + '</span>'
+                    + '<span class="track' + (sh[k] ? ' on' : '') + '"><span class="knob"></span></span></button>';
+            });
+            h += '</div>';
+            h += '</div>';
+        }
 
         // Nächste Schaltung (nur die eine, mit Uhrzeit), falls das Design sie nicht schon zeigt
         if (sh.Next && !head.next) {
@@ -380,10 +367,10 @@
             h += '<div class="card"><h3>Schaltprotokoll</h3>';
             if (!S.log.length) { h += '<div class="muted">Noch keine Schaltungen</div>'; }
             S.log.forEach(function (e) {
-                h += '<div class="row"><span style="width:110px;flex:none" class="muted">' + esc(e.when) + '</span>'
+                h += '<div class="row wrap" style="row-gap:2px"><span style="width:110px;flex:none" class="muted">' + esc(e.when) + '</span>'
                     + '<span class="dot" style="background:' + c[e.mode] + '"></span><span style="width:80px;flex:none;color:' + c[e.mode] + '">' + esc(S.modes[e.mode]) + '</span>'
                     + '<span style="font-weight:600;width:64px;flex:none">' + esc(e.temp) + '</span>'
-                    + '<span class="muted" style="flex:1">' + esc(e.reason) + '</span></div>';
+                    + '<span class="muted" style="flex:1 1 140px;min-width:0">' + esc(e.reason) + '</span></div>';
             });
             h += '</div>';
         }
@@ -396,36 +383,6 @@
                     + '<button class="round" style="width:32px;height:32px" aria-label="weniger" onclick="act(\'TempStep\', \'' + t.mode + ':-0.5\')">−</button>'
                     + '<span style="width:70px;text-align:center;font-weight:600">' + fmt(t.value) + '</span>'
                     + '<button class="round" style="width:32px;height:32px" aria-label="mehr" onclick="act(\'TempStep\', \'' + t.mode + ':0.5\')">+</button></div>';
-            });
-            h += '</div>';
-        }
-
-        // Einstellungen (⚙)
-        if (ui.settings) {
-            h += '<div class="card"><h3>Betriebsart</h3><div class="row wrap" style="gap:6px">';
-            var ops = [{ v: 0, n: 'Auto', col: ACC }];
-            for (var m = 0; m <= 5; m++) { ops.push({ v: m + 1, n: S.modes[m], col: c[m] }); }
-            ops.forEach(function (o) {
-                var on = S.op === o.v;
-                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + o.col + ';border-color:' + o.col : '') + '" onclick="act(\'Betriebsart\', ' + o.v + ')">' + esc(o.n) + '</button>';
-            });
-            h += '</div></div>';
-
-            // Design der Kachel: "wie Zentrale" oder ein festes Design nur für diesen Raum
-            h += '<div class="card"><h3>Design der Kachel</h3><div class="row wrap" style="gap:6px">';
-            var ds = [{ v: -1, n: 'wie Zentrale' }];
-            Object.keys(S.designs).forEach(function (k) { ds.push({ v: parseInt(k, 10), n: S.designs[k] }); });
-            ds.forEach(function (o) {
-                var on = S.designSet === o.v;
-                h += '<button class="pill' + (on ? ' on' : '') + '" style="' + (on ? 'background:' + ACC + ';border-color:' + ACC : '') + '" onclick="act(\'Design\', ' + o.v + ')">' + esc(o.n) + '</button>';
-            });
-            h += '</div></div>';
-
-            h += '<div class="card"><h3>Anzeige</h3>';
-            Object.keys(S.showLabels).forEach(function (k) {
-                if (k !== 'Temps' && !sh.Temps) { return; } // Sammelschalter blendet die anderen Schalter aus
-                h += '<button class="switch" onclick="act(\'Anzeige_' + k + '\', ' + (!sh[k]) + ')"><span>' + esc(S.showLabels[k]) + '</span>'
-                    + '<span class="track' + (sh[k] ? ' on' : '') + '"><span class="knob"></span></span></button>';
             });
             h += '</div>';
         }

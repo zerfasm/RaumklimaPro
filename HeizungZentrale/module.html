@@ -7,7 +7,7 @@
     /* Ränder, Schriftgröße und Textfarbe setzt die Kachel-Visualisierung selbst (body). Nur die Schriftart als Rückfall. */
     html { font-family: Poppins, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
     body { color: var(--content-color, inherit); }
-    button { font-family: inherit; }
+    button { font-family: inherit; touch-action: manipulation; }
     #root { padding: 0 0 12px; display: flex; flex-direction: column; gap: 10px; }
     .row { display: flex; align-items: center; gap: 8px; }
     .wrap { flex-wrap: wrap; }
@@ -108,19 +108,6 @@
         return h + '</div>';
     }
 
-    // ---------- 1 Minimal: schlichte Liste
-    function ovMinimal(c) {
-        var h = infoLine(false) + '<div style="display:flex;flex-direction:column">';
-        S.rooms.forEach(function (r) {
-            h += '<button class="plain sep" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center;padding:10px 0" onclick="openRoom(' + r.id + ')">'
-                + '<span style="font-size:15px">' + esc(r.name) + icons(r) + '</span>'
-                + '<span style="grid-row:span 2;font-size:24px;font-weight:300;text-align:right">' + deg(r.ist) + '</span>'
-                + '<span style="font-size:13px"><span style="color:' + c[r.mode] + ';font-weight:600">' + esc(S.modes[r.mode]) + '</span><span class="muted" style="font-size:13px"> · Soll ' + sollOf(r, true) + '</span></span>'
-                + (r.fault ? '<span class="warn" style="font-size:12px;grid-column:1 / -1">' + esc(r.fault) + '</span>' : '') + '</button>';
-        });
-        return h + '</div>';
-    }
-
     // ---------- 2 Rundskala: je Raum ein kleiner Ring
     function ovDial(c) {
         var h = infoLine(false) + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">';
@@ -179,21 +166,7 @@
         return h + '</div>';
     }
 
-    // ---------- 10 Fokus Soll: umrandete Karten
-    function ovFocus(c) {
-        var h = infoLine(false) + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">';
-        S.rooms.forEach(function (r) {
-            h += '<button class="plain" style="border:1px solid ' + (r.fault ? 'var(--error-color, #ff7a6a)' : 'rgba(127,127,127,.35)') + ';border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px" onclick="openRoom(' + r.id + ')">'
-                + '<span style="font-size:13px;font-weight:500">' + esc(r.name) + '</span>'
-                + '<span style="font-size:28px;font-weight:300;line-height:1">' + deg(r.ist) + '</span>'
-                + '<span class="row muted" style="gap:6px;font-size:11px"><span class="dot xs" style="background:' + c[r.mode] + '"></span>' + esc(S.modes[r.mode]) + ' · ' + sollOf(r, true) + '</span>'
-                + (r.fault ? '<span class="warn" style="font-size:11px;font-weight:400">' + esc(r.fault) + '</span>' : (r.window ? '<span class="muted" style="font-size:11px">Fenster offen</span>' : ''))
-                + '</button>';
-        });
-        return h + '</div>';
-    }
-
-    var OVERVIEWS = { 0: ovStandard, 1: ovMinimal, 2: ovDial, 3: ovCompact, 4: ovCards, 9: ovTwoCol, 10: ovFocus };
+    var OVERVIEWS = { 0: ovStandard, 2: ovDial, 3: ovCompact, 4: ovCards, 9: ovTwoCol };
 
     function render() {
         if (!S) { return; }

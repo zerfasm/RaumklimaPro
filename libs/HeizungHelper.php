@@ -84,12 +84,10 @@ if (!class_exists('HZHelper')) {
          */
         public const DESIGNS = [
             0  => 'Standard',
-            1  => 'Minimal',
             2  => 'Rundskala',
             3  => 'Kompakt',
             4  => 'Farbige Karten',
             9  => 'Zwei Spalten',
-            10 => 'Fokus Soll',
         ];
 
         public const STATES = [

@@ -84,6 +84,9 @@ class HeizungZentrale extends IPSModule
         $this->RegisterVariableInteger('Overrides', 'Räume im Override', '', 51);
         $this->RegisterVariableInteger('Design', 'Design der Kacheln', 'HZ.Design', 12);
         $this->EnableAction('Design');
+        if (!array_key_exists((int) $this->GetValue('Design'), HZHelper::DESIGNS)) {
+            $this->SetValue('Design', 0); // Design wurde entfernt
+        }
         $isNew = @IPS_GetObjectIDByIdent('AbwesendNach', $this->InstanceID) === false;
         $this->RegisterVariableInteger('AbwesendNach', 'Abwesend nach', 'HZ.Minuten', 11);
         $this->EnableAction('AbwesendNach');
