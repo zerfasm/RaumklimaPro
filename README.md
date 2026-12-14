@@ -33,7 +33,7 @@ Autor: Zerfasm
 4. **Boost** in der Kachel sendet BOOST_MODE an das Gerät. Die Dauer stellst du am Gerät ein (Werkseinstellung 5 min). Der Status zeigt die Restzeit aus „Boost Status“, z. B. „Boost (am Gerät, noch 4 min)“. Ein Boost per Taste am Gerät wird ebenso erkannt. Danach sendet Symcon wieder den Plan-Sollwert.
 5. Ventile: Die „Ventilöffnung“ (VALVE_STATE) jedes Heizkörperthermostats HM-CC-RT-DN unter **Stellantriebe** eintragen.
 6. An das Heizkörperthermostat (HM-CC-RT-DN) schreibt Symcon nichts, wenn es mit dem Wandthermostat verknüpft ist. Seine „Soll Temperatur“ und seinen „Betriebsmodus“ nicht unter „Solltemperatur schreiben an“ eintragen.
-7. Fenster: Entweder „Fenster offen vom Thermostat übernehmen“ (Haken, ab Werk an) **oder** die Kontakte unter **Fensterkontakte** eintragen, nicht beides für dieselben Kontakte.
+7. Fenster: „Fenster offen vom Thermostat übernehmen“ (Haken, ab Werk an) und/oder die Kontakte unter **Fensterkontakte** eintragen. Beides zusammen ist erlaubt und am sichersten: Der Kontakt meldet direkt, das Thermostat dient als Rückfall. Ein offener Melder reicht.
 
 Hat die gewählte Instanz keine „Soll Temperatur“, zeigt die Instanz einen Fehler (Code 201).
 
@@ -164,6 +164,7 @@ Beide Kacheln (Raum und Hausübersicht) gibt es in fünf Designs: 0 Standard, 2 
 
 | Version | Änderung |
 | --- | --- |
+| 3.8 | Fenster vom Thermostat und derselbe Fensterkontakt dürfen gleichzeitig eingetragen sein (Hinweis im Formular angepasst). Geräteüberwachung: Ein Gerät gilt erst als nicht erreichbar, wenn keine seiner Variablen mehr meldet (vorher konnte ein Wert, der nur bei Änderung kommt, wie „Fenster offen“ am Thermostat, eine falsche Störung auslösen). |
 | 3.7 | Fehler behoben: Beim Öffnen eines Fensters erschien „Manuell … bis …“. Ursache: Das Homematic-Thermostat senkt bei offenem Fenster selbst ab; diese Änderung kam vor dem Ende der Fenster-Verzögerung an und wurde als Drehen von Hand gewertet. Jetzt gelten Änderungen am Gerät bei offenem Fenster und bis 5 min nach einem Fensterwechsel nicht als Override, ein gerade so entstandener wird verworfen. Neu: Luftfeuchte wird mit archiviert (wenn vorhanden). Schalter „Push-Nachrichten für diesen Raum“ (unter Einstellungen, ab Werk an). Fensterkontakte mit Zahlenwert: Spalte „Art“ (automatisch, Kontakt 0/1, Drehgriff 0/1/2); automatisch erkennt einen Kontakt 0/1 (z. B. HmIP-SWDO) am Profil. Invertiert gilt jetzt auch für Zahlenwerte. |
 | 3.6 | Fehlerbehebungen: Ein Raum rechnet nie mehr zweimal gleichzeitig (Minutentakt, Schaltpunkt, Fenster und Zentrale konnten zusammenfallen und dann doppelt funken oder Protokolleinträge verlieren). Push-Nachricht wird ohne Sprungziel erneut gesendet, falls der Raum nicht in der gewählten Visualisierung liegt. |
 | 3.5 | Hausübersicht Kompakt: Soll steht vor Ist (breite Tabelle und schmale Handy-Ansicht). |

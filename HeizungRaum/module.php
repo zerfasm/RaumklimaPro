@@ -1046,17 +1046,20 @@ class HeizungRaum extends IPSModule
                 $ids[] = (int) ($row['VariableID'] ?? 0);
             }
         }
-        $problems = [];
+        // Je Gerät zählt die jüngste Meldung irgendeiner seiner Variablen: Ein Wert, der nur bei Änderung kommt
+        // (z. B. „Fenster offen“ am Thermostat), macht das Gerät nicht „nicht erreichbar“, solange es anderes meldet.
+        $latest = [];
         foreach (array_unique($ids) as $id) {
             if ($id <= 0 || !IPS_VariableExists($id)) {
                 continue;
             }
-            $updated = (int) IPS_GetVariable($id)['VariableUpdated'];
+            $name = $this->DeviceName($id);
+            $latest[$name] = max($latest[$name] ?? 0, $this->DeviceLastUpdate($id));
+        }
+        $problems = [];
+        foreach ($latest as $name => $updated) {
             if (time() - $updated > $minutes * 60) {
-                $name = $this->DeviceName($id);
-                if (!isset($problems[$name])) {
-                    $problems[$name] = $name . ' nicht erreichbar seit ' . ($updated >= mktime(0, 0, 0) ? date('H:i', $updated) : date('d.m. H:i', $updated));
-                }
+                $problems[$name] = $name . ' nicht erreichbar seit ' . ($updated >= mktime(0, 0, 0) ? date('H:i', $updated) : date('d.m. H:i', $updated));
             }
         }
         $text = $problems ? implode(' · ', array_values($problems)) : 'OK';
@@ -1065,6 +1068,22 @@ class HeizungRaum extends IPSModule
             $this->SetValue('Stoerung', $text);
             $this->LogEvent($text === 'OK' ? 'Störung behoben' : 'Störung: ' . $text);
         }
+    }
+
+    /** Jüngste Meldung des Geräts: alle Variablen der Instanz über der Variable, sonst nur die Variable. */
+    private function DeviceLastUpdate(int $id): int
+    {
+        $parent = IPS_GetParent($id);
+        if ($parent <= 0 || !IPS_InstanceExists($parent)) {
+            return (int) IPS_GetVariable($id)['VariableUpdated'];
+        }
+        $last = 0;
+        foreach (IPS_GetChildrenIDs($parent) as $child) {
+            if (IPS_VariableExists($child)) {
+                $last = max($last, (int) IPS_GetVariable($child)['VariableUpdated']);
+            }
+        }
+        return $last;
     }
 
     /** Name des Geräts: die Instanz über der Variable, sonst die Variable selbst. */

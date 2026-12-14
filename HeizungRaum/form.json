@@ -22,7 +22,7 @@
                 {
                     "type": "CheckBox",
                     "name": "HMUseWindow",
-                    "caption": "„Fenster offen“ vom Thermostat übernehmen (nicht zusätzlich dieselben Kontakte unten eintragen)"
+                    "caption": "„Fenster offen“ vom Thermostat übernehmen (Fensterkontakte unten dürfen zusätzlich eingetragen sein, das schadet nicht)"
                 }
             ]
         },
