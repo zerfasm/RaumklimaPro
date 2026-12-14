@@ -239,8 +239,12 @@ class HeizungRaum extends IPSModule
             $this->ApplyWindow($window);
         }
         $this->SetTimerInterval('Tick', 60 * 1000);
+        $this->applying = true; // eigener Start: immer rechnen und senden (Wiederanlauf), ohne Ladeprüfung
         $this->Update();
+        $this->applying = false;
     }
+
+    private $applying = false;
 
     /** Nachrichten eines Wochenplans, nach denen neu gerechnet wird (Aktionsnamen bewusst nicht, die setzt das Modul selbst). */
     private const PLAN_MESSAGES = [
@@ -267,6 +271,9 @@ class HeizungRaum extends IPSModule
     /** Wochenplan wurde bearbeitet: kurz warten (mehrere Änderungen auf einmal), dann neu rechnen. */
     public function PlanChanged()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->SetTimerInterval('PlanChanged', 0);
         $this->Update();
     }
@@ -377,6 +384,9 @@ class HeizungRaum extends IPSModule
      */
     public function Update()
     {
+        if (!$this->applying && !$this->IsLoaded()) {
+            return;
+        }
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
@@ -623,12 +633,18 @@ class HeizungRaum extends IPSModule
     /** Sollwert neu ermitteln und fest an alle Geräte senden (z. B. wenn die Zentrale wieder da ist). */
     public function Resync()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->WriteAttributeBoolean('ForceWrite', true);
         $this->Update();
     }
 
     public function WindowTimer()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->settingsMemo = null;
         $this->SetTimerInterval('WindowTimer', 0);
         $raw = $this->ReadWindowRaw();
@@ -639,6 +655,9 @@ class HeizungRaum extends IPSModule
 
     public function EndBoost()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->StopBoost();
         $this->Update();
     }
@@ -661,6 +680,9 @@ class HeizungRaum extends IPSModule
     /** Kurzer Status für die Zentrale. */
     public function GetState(): string
     {
+        if (!$this->IsLoaded()) {
+            return ''; // Zentrale nimmt dann den zuletzt bekannten Zustand
+        }
         return json_encode([
             'mode'     => (int) $this->GetValue('AktiverModus'),
             'window'   => (bool) $this->GetValue('Fenster'),
@@ -2011,5 +2033,16 @@ class HeizungRaum extends IPSModule
         if ($this->GetValue($ident) !== $value) {
             $this->SetValue($ident, $value);
         }
+    }
+
+    /**
+     * Ist die Instanz geladen? Nach einem Modul-Update oder beim Neustart lädt Symcon die Instanzen neu; ein Timer,
+     * der genau dann fällt, fände Eigenschaften und Puffer noch nicht („InstanceInterface is not available“).
+     * Dann diesen Durchlauf auslassen, der nächste kommt gleich.
+     */
+    private function IsLoaded(): bool
+    {
+        $p = @IPS_GetProperty($this->InstanceID, 'CentralID');
+        return $p !== false && $p !== null;
     }
 }

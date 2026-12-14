@@ -159,6 +159,9 @@ class HeizungZentrale extends IPSModule
     /** Alle Räume neu rechnen und fest senden lassen (einmalig nach Start/Übernehmen). */
     public function ResyncRooms()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->SetTimerInterval('ResyncRooms', 0);
         // Räume, die gerade noch laden, werden übersprungen: Sie rechnen und senden beim eigenen Start ohnehin selbst
         $rooms = $this->GetRooms();
@@ -238,6 +241,9 @@ class HeizungZentrale extends IPSModule
     /** Täglich kurz nach Mitternacht. */
     public function Midnight()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         // Tagesmittel nur einmal je Tag abschließen: Lief der 5-min-Takt schon nach Mitternacht, hat er das erledigt
         // (sonst würde der neue Tag mit nur einem Messwert als eigener Tag gezählt)
         $today = date('Y-m-d');
@@ -253,6 +259,9 @@ class HeizungZentrale extends IPSModule
     /** Alle 5 Minuten: Außentemperatur sammeln, Urlaubsende prüfen, Zusammenfassung. */
     public function Tick()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $outdoor = $this->ReadPropertyInteger('OutdoorID');
         if ($outdoor > 0 && IPS_VariableExists($outdoor)) {
             $today = date('Y-m-d');
@@ -438,6 +447,9 @@ class HeizungZentrale extends IPSModule
     /** Verzögerung "Abwesend nach" ist abgelaufen. */
     public function PresenceCheck()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->SetTimerInterval('PresenceTimer', 0);
         $this->NotifyRooms();
     }
@@ -447,6 +459,9 @@ class HeizungZentrale extends IPSModule
     /** Wird von den Räumen aufgerufen, wenn sich ihre Kurzinfo ändert. */
     public function RoomChanged()
     {
+        if (!$this->IsLoaded()) {
+            return;
+        }
         $this->freshStates = true; // Abgleich jede Minute: alle Räume frisch abfragen
         $this->UpdateOverview();
         $this->freshStates = false;
@@ -683,5 +698,16 @@ class HeizungZentrale extends IPSModule
             $this->SetValue('Sommerbetrieb', false);
             $this->LogMessage('Sommerabschaltung beendet', KL_NOTIFY);
         }
+    }
+
+    /**
+     * Ist die Instanz geladen? Nach einem Modul-Update oder beim Neustart lädt Symcon die Instanzen neu; ein Timer,
+     * der genau dann fällt, fände Eigenschaften und Puffer noch nicht („InstanceInterface is not available“).
+     * Dann diesen Durchlauf auslassen, der nächste kommt gleich.
+     */
+    private function IsLoaded(): bool
+    {
+        $p = @IPS_GetProperty($this->InstanceID, 'Bundesland');
+        return $p !== false && $p !== null;
     }
 }
