@@ -218,9 +218,29 @@
             ]
         },
         {
-            "type": "CheckBox",
-            "name": "ArchiveEnabled",
-            "caption": "Verlauf von Ist- und Solltemperatur im Archiv aufzeichnen (für Diagramme; Ausschalten beendet die Aufzeichnung nicht, das geht im Archiv)"
+            "type": "ExpansionPanel",
+            "caption": "Verlauf (Archiv, für Diagramme in der App)",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Angehakte Werte werden aufgezeichnet. Haken weg = Aufzeichnung endet, die bisherigen Daten bleiben im Archiv."
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ArchiveIst",
+                    "caption": "Ist-Temperatur"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ArchiveSoll",
+                    "caption": "Solltemperatur"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ArchiveFeuchte",
+                    "caption": "Luftfeuchte (nur wenn eine Quelle vorhanden ist)"
+                }
+            ]
         },
         {
             "type": "CheckBox",

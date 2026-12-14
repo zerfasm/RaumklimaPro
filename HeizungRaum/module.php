@@ -54,7 +54,10 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeString('OverviewHash', '');
         $this->RegisterAttributeBoolean('DesignSplit25', false); // Umstellung auf Design je Gerät (2.5) erledigt
         $this->RegisterPropertyBoolean('TileDebug', false);     // Diagnose-Overlay in der Kachel
-        $this->RegisterPropertyBoolean('ArchiveEnabled', true);  // Ist und Soll im Archiv aufzeichnen
+        // Verlauf im Archiv aufzeichnen, je Wert einzeln (aus = Aufzeichnung beenden, bisherige Daten bleiben)
+        $this->RegisterPropertyBoolean('ArchiveIst', true);
+        $this->RegisterPropertyBoolean('ArchiveSoll', true);
+        $this->RegisterPropertyBoolean('ArchiveFeuchte', true);
         // Push-Nachrichten: zuletzt gemeldeter Zustand, damit jede Meldung nur einmal kommt
         $this->RegisterAttributeString('NotifiedFault', 'OK');
         $this->RegisterAttributeBoolean('NotifiedWindow', false);
@@ -561,10 +564,10 @@ class HeizungRaum extends IPSModule
 
     // ------------------------------------------------------------------ Archiv
 
-    /** Ist- und Solltemperatur im Archiv aufzeichnen (nur einschalten, nie ausschalten). */
+    /** Ist, Soll und Luftfeuchte je nach Auswahl im Archiv aufzeichnen oder nicht (Daten bleiben beim Ausschalten erhalten). */
     private function EnsureArchive(): void
     {
-        if (!$this->ReadPropertyBoolean('ArchiveEnabled') || !function_exists('AC_GetLoggingStatus')) {
+        if (!function_exists('AC_GetLoggingStatus')) {
             return;
         }
         $archives = IPS_GetInstanceListByModuleID('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
@@ -573,16 +576,21 @@ class HeizungRaum extends IPSModule
         }
         $archive = $archives[0];
         $changed = false;
-        $idents = ['Ist', 'Soll'];
-        if ($this->GetHumidityID() > 0) {
-            $idents[] = 'Luftfeuchte'; // nur mit Quelle, sonst stünde dort dauerhaft 0
-        }
-        foreach ($idents as $ident) {
+        $wanted = [
+            'Ist'         => $this->ReadPropertyBoolean('ArchiveIst'),
+            'Soll'        => $this->ReadPropertyBoolean('ArchiveSoll'),
+            'Luftfeuchte' => $this->ReadPropertyBoolean('ArchiveFeuchte') && $this->GetHumidityID() > 0, // ohne Quelle stünde dort dauerhaft 0
+        ];
+        foreach ($wanted as $ident => $on) {
             $id = $this->GetIDForIdent($ident);
             try {
-                if (!AC_GetLoggingStatus($archive, $id)) {
+                $logged = (bool) AC_GetLoggingStatus($archive, $id);
+                if ($on && !$logged) {
                     AC_SetLoggingStatus($archive, $id, true);
                     AC_SetAggregationType($archive, $id, 0); // Standard (Mittelwerte)
+                    $changed = true;
+                } elseif (!$on && $logged) {
+                    AC_SetLoggingStatus($archive, $id, false); // nur die Aufzeichnung endet, die Daten bleiben
                     $changed = true;
                 }
             } catch (\Throwable $e) {
