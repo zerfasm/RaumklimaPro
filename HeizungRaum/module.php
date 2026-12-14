@@ -59,6 +59,8 @@ class HeizungRaum extends IPSModule
         $this->RegisterAttributeString('NotifiedFault', 'OK');
         $this->RegisterAttributeBoolean('NotifiedWindow', false);
         $this->RegisterAttributeString('NotifiedPause', '');
+        $this->RegisterAttributeInteger('WindowRawTime', 0);      // letzter Wechsel am Fensterkontakt (vor der Verzögerung)
+        $this->RegisterAttributeInteger('DeviceOverrideTime', 0); // wann zuletzt ein Drehen am Gerät als Override erkannt wurde
 
         $this->RegisterTimer('Tick', 0, 'HZR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('WindowTimer', 0, 'HZR_WindowTimer($_IPS[\'TARGET\']);');
@@ -139,6 +141,12 @@ class HeizungRaum extends IPSModule
             $this->SetValue('Stoerung', 'OK');
         }
         $this->RegisterVariableString('Funkpause', 'Funkpause', '', 44);
+        $isNewPush = @IPS_GetObjectIDByIdent('PushAktiv', $this->InstanceID) === false;
+        $this->RegisterVariableBoolean('PushAktiv', 'Push-Nachrichten für diesen Raum', '~Switch', 48);
+        $this->EnableAction('PushAktiv');
+        if ($isNewPush) {
+            $this->SetValue('PushAktiv', true);
+        }
         $this->RegisterVariableString('Protokoll', 'Schaltprotokoll', '~HTMLBox', 43);
 
         $pos = 50;
@@ -335,6 +343,7 @@ class HeizungRaum extends IPSModule
                 $this->StopBoost();
                 break;
             case 'FeiertagWieSonntag':
+            case 'PushAktiv':
                 $this->SetValue($Ident, (bool) $Value);
                 break;
             case 'TempStep':
@@ -368,6 +377,24 @@ class HeizungRaum extends IPSModule
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
+        // Nie zwei Durchläufe gleichzeitig (Minutentakt, Schaltpunkt, Fenster, Zentrale können zusammenfallen):
+        // sonst doppelte Funkbefehle und verlorene Einträge in Sende- und Schaltprotokoll. Der zweite wartet.
+        $lock = 'HZR_Update_' . $this->InstanceID;
+        $locked = IPS_SemaphoreEnter($lock, 15000);
+        if (!$locked) {
+            $this->SendDebug('Update', 'Sperre nach 15 s nicht frei, rechne trotzdem', 0);
+        }
+        try {
+            $this->DoUpdate();
+        } finally {
+            if ($locked) {
+                IPS_SemaphoreLeave($lock);
+            }
+        }
+    }
+
+    private function DoUpdate(): void
+    {
         $this->settingsMemo = null; // Einstellungen der Zentrale einmal je Durchlauf frisch holen
         $this->UpdatePlanLabels();
         $now = time();
@@ -476,8 +503,8 @@ class HeizungRaum extends IPSModule
     private function CheckNotifications(array $s): void
     {
         $n = $s['notify'] ?? [];
-        if (empty($n['on'])) {
-            return;
+        if (empty($n['on']) || !$this->GetValue('PushAktiv')) {
+            return; // hausweit oder für diesen Raum ausgeschaltet
         }
         // Nach dem Start erst 10 min abwarten: Geräte melden sich nach einem Neustart erst nach und nach
         if (time() - $this->ReadAttributeInteger('StartTime') < 600) {
@@ -546,7 +573,11 @@ class HeizungRaum extends IPSModule
         }
         $archive = $archives[0];
         $changed = false;
-        foreach (['Ist', 'Soll'] as $ident) {
+        $idents = ['Ist', 'Soll'];
+        if ($this->GetHumidityID() > 0) {
+            $idents[] = 'Luftfeuchte'; // nur mit Quelle, sonst stünde dort dauerhaft 0
+        }
+        foreach ($idents as $ident) {
             $id = $this->GetIDForIdent($ident);
             try {
                 if (!AC_GetLoggingStatus($archive, $id)) {
@@ -939,7 +970,7 @@ class HeizungRaum extends IPSModule
         foreach ($this->GetList('Windows') as $row) {
             $id = (int) ($row['VariableID'] ?? 0);
             if ($id > 0 && IPS_VariableExists($id)) {
-                $rows[] = ['VariableID' => $id, 'Invert' => !empty($row['Invert'])];
+                $rows[] = ['VariableID' => $id, 'Invert' => !empty($row['Invert']), 'Type' => (int) ($row['Type'] ?? 0)];
             }
         }
         $hm = $this->HMVar('WINDOW_OPEN_REPORTING');
@@ -1093,8 +1124,15 @@ class HeizungRaum extends IPSModule
             if (is_bool($value)) {
                 $open = !empty($row['Invert']) ? !$value : $value;
             } elseif (is_int($value)) {
-                // z. B. Homematic IP Drehgriff: 0 zu, 1 gekippt, 2 offen
-                $open = $value >= 2 || ($value === 1 && $tilted);
+                if ($this->IsBinaryContact($id, (int) ($row['Type'] ?? 0))) {
+                    $open = $value >= 1; // Kontakt 0 zu / 1 offen (z. B. Homematic IP HmIP-SWDO)
+                } else {
+                    // Drehgriff: 0 zu, 1 gekippt, 2 offen
+                    $open = $value >= 2 || ($value === 1 && $tilted);
+                }
+                if (!empty($row['Invert'])) {
+                    $open = !$open;
+                }
             } else {
                 $open = (bool) $value;
             }
@@ -1105,9 +1143,50 @@ class HeizungRaum extends IPSModule
         return false;
     }
 
+    /** Fensterkontakt mit Integer-Wert: nur 0/1 (Kontakt) oder 0/1/2 (Drehgriff)? Typ 1 = Kontakt, 2 = Drehgriff, 0 = am Profil erkennen. */
+    private function IsBinaryContact(int $id, int $type): bool
+    {
+        if ($type === 1) {
+            return true;
+        }
+        if ($type === 2) {
+            return false;
+        }
+        $var = IPS_GetVariable($id);
+        $profile = $var['VariableCustomProfile'] !== '' ? $var['VariableCustomProfile'] : $var['VariableProfile'];
+        if ($profile === '' || !IPS_VariableProfileExists($profile)) {
+            return false; // unbekannt: wie bisher (Drehgriff)
+        }
+        $p = IPS_GetVariableProfile($profile);
+        $max = (float) $p['MaxValue'];
+        foreach ($p['Associations'] ?? [] as $a) {
+            $max = max($max, (float) $a['Value']);
+        }
+        return $max <= 1.0;
+    }
+
+    /** Das Homematic-Thermostat meldet selbst „Fenster offen“ (auch wenn die Übernahme ausgeschaltet ist). */
+    private function WindowOpenAtDevice(): bool
+    {
+        $id = $this->HMVar('WINDOW_OPEN_REPORTING');
+        return $id > 0 && (bool) GetValue($id);
+    }
+
     private function OnWindowChange(): void
     {
         $raw = $this->ReadWindowRaw();
+        if ($raw !== $this->lastRawWindow()) {
+            $this->WriteAttributeInteger('WindowRawTime', time());
+            // Das Thermostat senkt beim Öffnen oft selbst ab, und diese Meldung kann vor der des Kontakts kommen.
+            // Wurde gerade eben deshalb ein Override erkannt: wieder verwerfen.
+            if ($raw && time() - $this->ReadAttributeInteger('DeviceOverrideTime') < 180 && (int) $this->GetValue('OverrideBis') > time()) {
+                $this->SendDebug('Feedback', 'Override war die Fensterabsenkung des Geräts, verworfen', 0);
+                $this->ClearOverride();
+                $this->WriteAttributeInteger('DeviceOverrideTime', 0);
+                $this->Update();
+            }
+        }
+        $this->SetBuffer('RawWindow', $raw ? '1' : '0');
         if ($raw === (bool) $this->GetValue('Fenster')) {
             $this->SetTimerInterval('WindowTimer', 0);
             return;
@@ -1119,6 +1198,12 @@ class HeizungRaum extends IPSModule
         } else {
             $this->SetTimerInterval('WindowTimer', $delay * 1000);
         }
+    }
+
+    private function lastRawWindow(): bool
+    {
+        $b = $this->GetBuffer('RawWindow');
+        return $b === '' ? (bool) $this->GetValue('Fenster') : $b === '1';
     }
 
     private function ApplyWindow(bool $open): void
@@ -1206,6 +1291,12 @@ class HeizungRaum extends IPSModule
         if ($this->GetValue('Fenster') || $this->GetValue('Boost')) {
             return;
         }
+        // Fenster gerade geöffnet oder geschlossen (Verzögerung läuft noch): Das Thermostat senkt bei offenem Fenster
+        // selbst ab bzw. stellt danach zurück. Das ist kein Drehen von Hand, unser Sollwert gilt weiter.
+        if ($this->ReadWindowRaw() || time() - $this->ReadAttributeInteger('WindowRawTime') < 300 || $this->WindowOpenAtDevice()) {
+            $this->SendDebug('Feedback', 'Änderung am Gerät wegen Fenster, kein Override: ' . $value, 0);
+            return;
+        }
         $cm = $this->HMVar('CONTROL_MODE');
         if ($cm > 0 && (int) GetValue($cm) !== 1) {
             // Gerät steht nicht auf Manu (eigenes Programm, Party): kein Handeingriff, zurück auf unseren Wert
@@ -1215,6 +1306,7 @@ class HeizungRaum extends IPSModule
         }
         $this->SendDebug('Feedback', 'Manuelle Änderung erkannt: ' . $value, 0);
         $this->StartOverride($value);
+        $this->WriteAttributeInteger('DeviceOverrideTime', time());
         $this->WriteAttributeFloat('LastWritten', $value);
         $this->Update();
     }
@@ -1752,7 +1844,7 @@ class HeizungRaum extends IPSModule
             'Plaene'  => ['PlanNormal', 'PlanFeiertag'],
             'Next'    => ['NaechsteSchaltungen'],
             'Protokoll' => ['Protokoll'],
-            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag', 'Design', 'DesignHandy']),
+            'Temps'   => array_merge(array_values(HZHelper::TEMP_IDENTS), ['FeiertagWieSonntag', 'Design', 'DesignHandy', 'PushAktiv']),
             'Stoerung' => ['Stoerung'],
             'Funkpause' => ['Funkpause'],
             'Override' => ['OverrideBis'],

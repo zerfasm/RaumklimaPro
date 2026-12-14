@@ -131,7 +131,30 @@
                             }
                         },
                         {
-                            "caption": "Invertiert (true = zu)",
+                            "caption": "Art (bei Zahlenwerten)",
+                            "name": "Type",
+                            "width": "220px",
+                            "add": 0,
+                            "edit": {
+                                "type": "Select",
+                                "options": [
+                                    {
+                                        "caption": "automatisch",
+                                        "value": 0
+                                    },
+                                    {
+                                        "caption": "Kontakt 0 zu / 1 offen",
+                                        "value": 1
+                                    },
+                                    {
+                                        "caption": "Drehgriff 0 / 1 gekippt / 2 offen",
+                                        "value": 2
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Invertiert",
                             "name": "Invert",
                             "width": "180px",
                             "add": false,

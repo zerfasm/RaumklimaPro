@@ -365,8 +365,15 @@ class HeizungZentrale extends IPSModule
         try {
             if (stripos($module, 'WebFront') !== false && function_exists('WFC_PushNotification')) {
                 $ok = @WFC_PushNotification($visu, $title, $text, '', $target);
+                if ($ok === false && $target !== 0) {
+                    $ok = @WFC_PushNotification($visu, $title, $text, '', 0);
+                }
             } elseif (function_exists('VISU_PostNotification')) {
                 $ok = @VISU_PostNotification($visu, $title, $text, 'Warning', $target);
+                if ($ok === false && $target !== 0) {
+                    // Ziel muss in der Visualisierung liegen. Liegt der Raum dort nicht: ohne Ziel senden
+                    $ok = @VISU_PostNotification($visu, $title, $text, 'Warning', 0);
+                }
             } else {
                 $ok = false;
             }
